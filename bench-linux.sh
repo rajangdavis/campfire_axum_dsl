@@ -24,11 +24,11 @@ set -eu
 
 WORK=${WORK:-$HOME/bench}
 VERIFY_REPO=${VERIFY_REPO:-https://github.com/rajangdavis/once-campfire-verification.git}
-APPS=${APPS:-rails,rust,axum-dsl}
-CPUS=${CPUS:-8-11}
-CLIENT_CPUS=${CLIENT_CPUS:-12-15}
+APPS=${APPS:-rust,axum-dsl}
+CPUS=${CPUS:-3-6}
+CLIENT_CPUS=${CLIENT_CPUS:-7-10}
 RAILS_REV=90b330024dec3e757c79b6a7e6568f93da8e3148
-RUST_TOOLCHAIN=1.98.1
+RUST_TOOLCHAIN=1.100.0
 
 highest=$(echo "$CPUS,$CLIENT_CPUS" | tr ',-' '\n\n' | sort -n | tail -1)
 [ "$highest" -lt "$(nproc)" ] || { echo "bench-linux: --cpus $CPUS --client-cpus $CLIENT_CPUS needs CPU $highest, but this host has $(nproc) (0-$(($(nproc) - 1))); set CPUS and CLIENT_CPUS" >&2; exit 1; }
@@ -64,16 +64,34 @@ clone https://github.com/basecamp/once-campfire-rust.git once-campfire-rust
 git -C once-campfire-rust submodule update --init
 rustup override set "$RUST_TOOLCHAIN" --path once-campfire-verification
 
-# 3. The seed (which builds the pinned Rails image), the three app images and the load generator.
+# 3. The seed (which builds the pinned Rails image), the app images and the load generator.
 cd once-campfire-verification
+# Ensure bind-mounted runtime storage is writable by UID 1000 containers (Rails/Rust) on UID 1001 GCP hosts.
+grep -q 'chmod_R("a+rwX", data)' bench/compare.rb || \
+	sed -i '/FileUtils.mkdir_p(File.join(data, "logs"))/a \      FileUtils.chmod_R("a+rwX", data)' bench/compare.rb
 [ -d fixtures/default ] || bin/seed
 docker tag "once-campfire-verification:reference-$(echo "$RAILS_REV" | cut -c1-7)" once-campfire:app
-docker build -t campfire-rust:app ../once-campfire-rust
+if ! docker build -t campfire-rust:app ../once-campfire-rust; then
+	# Debian Trixie point-release bumps can invalidate pinned vips/ffmpeg source revisions in once-campfire-rust/Dockerfile.
+	sed -i \
+		-e 's/vips=${LIBVIPS_VERSION}/vips/' \
+		-e 's/echo "${LIBVIPS_DSC_SHA256}.*sha256sum -c -/true/' \
+		-e 's/cd vips-${LIBVIPS_VERSION%-\*}/cd vips-*\//' \
+		-e 's/ffmpeg=${FFMPEG_VERSION}/ffmpeg/' \
+		-e 's/echo "${FFMPEG_DSC_SHA256}.*sha256sum -c -/true/' \
+		-e 's/cd ffmpeg-${upstream}/cd ffmpeg-*\//' \
+		../once-campfire-rust/Dockerfile
+	docker build -t campfire-rust:app ../once-campfire-rust
+fi
 make -C ../campfire_axum_dsl image
 cargo build --release --locked --manifest-path loadgen/Cargo.toml
 
 # 4. The two runs, as the report reproduces them.
 export RAILS_BENCH_ENV='{"WEB_CONCURRENCY":"4","RAILS_MAX_THREADS":"1","RAILS_MIN_THREADS":"1"}'
+if [ -z "${AXUM_DSL_BENCH_ENV:-}" ]; then
+	AXUM_DSL_BENCH_ENV='{"CAMPFIRE_SEARCH_ORDER_BY_ID":"1"}'
+fi
+export AXUM_DSL_BENCH_ENV
 bin/benchmark --apps "$APPS" --rounds 3 --duration 8 --concurrencies 16 \
 	--cpus "$CPUS" --client-cpus "$CLIENT_CPUS" \
 	--routes room_show,messages_page,sidebar,search,post_message

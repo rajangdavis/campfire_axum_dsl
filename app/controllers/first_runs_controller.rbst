@@ -1,0 +1,32 @@
+controller do
+
+  layout_locals do
+    signed_in = false
+    user_id = ""
+    user_name = ""
+  end
+
+  def show
+    return redirect_to("/") if account_count > 0
+    # fresh_account_logo_path with no account: `v:` is nil, so the icon links carry no query (views/layout_no_account.html).
+    render :first_run, layout: :layout_no_account
+  end
+
+  def create
+    return render plain: "", status: :unprocessable_entity if user_params[:name].nil? || user_params[:email_address].nil? || user_params[:password].nil?
+    return redirect_to("/") if account_count > 0
+    begin
+      token = random_token
+      started = create_first_run(user_params[:name].to_s, user_params[:email_address].to_s, user_params[:password].to_s, user_params[:avatar], token, request_ip, user_agent)
+      return render plain: "the session was not started", status: :internal_server_error if started != 1
+      set_cookie :session_token, token, http_only: true, same_site: :lax, permanent: true
+      redirect_to("/")
+    rescue ActiveRecord::RecordNotUnique
+      redirect_to("/")
+    end
+  end
+
+  private
+
+  def user_params = params.expect(user: [:name, :avatar, :email_address, :password])
+end

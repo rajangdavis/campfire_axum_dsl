@@ -1,0 +1,56 @@
+# Accounts::BotsController: the chat bots an administrator manages.
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+  end
+
+  before_action :ensure_can_administer
+
+  def index
+    page = account_page || raise("the account was not read back")
+    flags = account_flags
+    @body_class = account_body_class(flags)
+    render :account_bots, locals: { logo_version: page.logo_version, bots: account_bots, base_url: request_base_url }
+  end
+
+  def new
+    page = account_page || raise("the account was not read back")
+    flags = account_flags
+    @body_class = account_body_class(flags)
+    render :account_bot_new, locals: { logo_version: page.logo_version, avatar_attached: false }
+  end
+
+  def edit
+    page = account_page || raise("the account was not read back")
+    flags = account_flags
+    bot = account_bot!(id: params[:id]) # User.active_bots.find: RecordNotFound
+    @body_class = account_body_class(flags)
+    render :account_bot_edit, from: bot, locals: { logo_version: page.logo_version, bot_id: bot.id, has_name: !bot.name.empty?, base_url: request_base_url, avatar_blob_id: bot.avatar_blob_id || 0, has_webhook: !bot.webhook_url.empty? }
+  end
+
+  def create
+    create_bot(bot_params[:name].to_s, bot_params[:webhook_url], bot_params[:avatar])
+    redirect_to("/account/bots")
+  end
+
+  def update
+    active_bot_id!(id: params[:id])
+    saved = update_bot(params[:id], bot_params[:name].to_s, bot_params[:webhook_url], bot_params[:avatar])
+    return not_found if saved != 1
+    redirect_to("/account/bots")
+  end
+
+  def destroy
+    active_bot_id!(id: params[:id])
+    deactivated = deactivate_user(params[:id])
+    return not_found if deactivated != 1
+    redirect_to("/account/bots")
+  end
+
+  private
+
+  def bot_params = params.expect(user: [:name, { webhook_url: :string }, :avatar])
+end

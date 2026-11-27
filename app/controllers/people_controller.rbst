@@ -1,0 +1,37 @@
+controller do
+
+  params :UserBanPath do
+    field :id, :i64, in: :path
+  end
+
+  def ban
+    flags = current_flags
+    return head(403) unless flags.admin == 1
+    user_exists!(id: params[:id])
+    return html(file_text(:page_422), status: 422, content_type: "text/html; charset=UTF-8") if private_session_ip_count(user_id: params[:id]) > 0
+    gone = user_messages(user_id: params[:id])
+    banned = ban_user(params[:id])
+    return html(file_text(:page_404), status: 404, content_type: "text/html; charset=UTF-8") if banned != 1
+    gone.each { |m| broadcast_remove(m.room_class, m.room_id, m.param) } # Message#broadcast_remove, as user/bannable.rb's remove_banned_content
+    redirect_to("/users/#{params[:id]}")
+  end
+
+  def unban
+    flags = current_flags
+    return head(403) unless flags.admin == 1
+    user_exists!(id: params[:id])
+    unbanned = unban_user(params[:id])
+    return html(file_text(:page_404), status: 404, content_type: "text/html; charset=UTF-8") if unbanned != 1
+    redirect_to("/users/#{params[:id]}")
+  end
+
+  params :AvatarOwnerPath do
+    field :token, :string, in: :path
+  end
+
+  def destroy_avatar
+    return redirect_to("/users/me/profile") unless user_avatar_attached(user_id: current_user.id) # `avatar.destroy` on no attachment does nothing
+    purge_user_avatar(current_user.id)
+    redirect_to("/users/me/profile")
+  end
+end

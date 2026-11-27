@@ -1,0 +1,150 @@
+model :Room, table: :rooms do
+  has_many :memberships, dependent: :delete_all
+  has_many :users, through: :memberships
+  has_many :messages, dependent: :destroy
+  belongs_to :creator, model: :User, default: -> { current(:user) }
+
+  include :Timestamps
+  include :Named
+
+  expr :room_kind, type: :string,
+       sql: "CASE {t}.type WHEN 'Rooms::Open' THEN 'open' WHEN 'Rooms::Closed' THEN 'closed' ELSE 'direct' END"
+  expr :direct_room_label, type: :string,
+       sql: "CASE WHEN {t}.type = 'Rooms::Direct' THEN COALESCE((SELECT CASE WHEN o.cnt = 1 THEN o.s ELSE substr(o.s, 1, length(o.s) - length(o.last_name) - 2) || CASE o.cnt WHEN 2 THEN ' and ' ELSE ', and ' END || o.last_name END FROM (SELECT COUNT(*) AS cnt, group_concat(n.name, ', ') AS s, (SELECT u2.name FROM memberships m2 JOIN users u2 ON u2.id = m2.user_id WHERE m2.room_id = {t}.id ORDER BY u2.id DESC LIMIT 1) AS last_name FROM (SELECT u3.name AS name FROM memberships m3 JOIN users u3 ON u3.id = m3.user_id WHERE m3.room_id = {t}.id ORDER BY u3.id) AS n) AS o WHERE o.cnt > 0), '') ELSE COALESCE({t}.name, '') END"
+  expr :room_label_for, type: :string, args: { user_id: :i64 },
+       sql: "CASE WHEN {t}.type = 'Rooms::Direct' THEN COALESCE((SELECT CASE WHEN o.cnt = 1 THEN o.s ELSE substr(o.s, 1, length(o.s) - length(o.last_name) - 2) || CASE o.cnt WHEN 2 THEN ' and ' ELSE ', and ' END || o.last_name END FROM (SELECT COUNT(*) AS cnt, group_concat(n.name, ', ') AS s, (SELECT u2.name FROM memberships m2 JOIN users u2 ON u2.id = m2.user_id WHERE m2.room_id = {t}.id AND m2.user_id <> :user_id ORDER BY u2.id DESC LIMIT 1) AS last_name FROM (SELECT u.name AS name FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.room_id = {t}.id AND m.user_id <> :user_id ORDER BY u.id) AS n) AS o WHERE o.cnt > 0), (SELECT name FROM users WHERE id = :user_id)) ELSE COALESCE({t}.name, '') END"
+  expr :messages_paged, type: :bool, sql: "EXISTS (SELECT 1 FROM messages WHERE room_id = {t}.id LIMIT 1 OFFSET 40)"
+  expr :is_original, type: :i64, sql: "CASE WHEN {t}.id = (SELECT id FROM rooms ORDER BY created_at LIMIT 1) THEN 1 ELSE 0 END"
+
+  execute :destroy_room, args: { id: :i64 } do
+    where(id: arg(:id)).destroy
+  end
+
+  execute :become_closed_room, args: { room_id: :i64 } do
+    where(id: arg(:room_id)).becomes!(Rooms::Closed)
+  end
+
+  execute :become_open_room, args: { room_id: :i64 } do
+    where(id: arg(:room_id)).becomes!(Rooms::Open)
+  end
+
+  execute :rename_room, args: { room_id: :i64, name: :string } do
+    where(id: arg(:room_id)).update(name: arg(:name))
+  end
+
+  execute :touch_room, args: { room_id: :i64 } do
+    where(id: arg(:room_id)).touch_all
+  end
+
+  execute :touch_message_room, args: { message_id: :i64 } do
+    where(id: Message.where(id: arg(:message_id)).select(:room_id)).touch_all
+  end
+
+  execute :touch_user_message_rooms, args: { user_id: :i64 } do
+    where(id: Message.where(creator_id: arg(:user_id)).select(:room_id)).touch_all
+  end
+
+  scope :opens, -> { where(type: "Rooms::Open") }
+  scope :closeds, -> { where(type: "Rooms::Closed") }
+  scope :directs, -> { where(type: "Rooms::Direct") }
+  scope :without_directs, -> { where.not(type: "Rooms::Direct") }
+
+  record :Room do
+    field :id, :i64
+    field :name, :string
+  end
+
+
+  query :room_for_user, args: { id: :i64, user_id: :i64 }, returns: :Room? do
+    joins(:memberships).where(id: arg(:id), memberships: { user_id: arg(:user_id) }).select(:id, name: coalesce(:name, ""))
+  end
+
+  record :RoomClass do
+    field :id, :i64
+    field :class_name, :string
+    field :label, :string
+  end
+
+  query :room_class_for_user, args: { id: :i64, user_id: :i64 }, returns: :RoomClass? do
+    joins(:memberships).where(id: arg(:id), memberships: { user_id: arg(:user_id) }).select(:id, class_name: :type, label: expr(:direct_room_label))
+  end
+
+  record :RoomMember do
+    field :user_id, :i64
+  end
+
+
+  record :RoomPage do
+    field :id, :i64
+    field :name, :string
+    field :label, :string
+    field :kind, :string
+    field :updated_ms, :i64
+    field :paged, :bool
+    field :is_original, :i64
+  end
+
+  query :room_page, args: { id: :i64, user_id: :i64 }, returns: :RoomPage? do
+    joins(:memberships).where(id: arg(:id), memberships: { user_id: arg(:user_id) })
+      .select(id: :id, name: coalesce(:name, ""), label: expr(:room_label_for, user_id: arg(:user_id)), kind: expr(:room_kind), updated_ms: expr(:updated_ms),
+              paged: expr(:messages_paged), is_original: expr(:is_original))
+  end
+
+  record :BodyFlags do
+    field :admin, :i64
+    field :logo, :i64
+    field :title, :string
+    field :version, :string
+    field :logo_version, :string
+    field :custom_styles, :string, optional: true
+  end
+
+
+  query :first_room_id, args: { user_id: :i64 }, returns: :i64? do
+    joins(:memberships).where(memberships: { user_id: arg(:user_id) }).order(:created_at).pick(:id)
+  end
+
+
+
+  query :sidebar_shared_rooms, args: { user_id: :i64 }, returns: list(:SidebarRoom) do
+    joins(:memberships).where(memberships: { user_id: arg(:user_id) }).where.not(memberships: { involvement: "invisible" })
+      .without_directs
+      .select(:id, name: coalesce(:name, ""), kind: expr(:room_kind), unread: expr(:unread_marker, :memberships))
+      .order(expr(:lower_name), col(:memberships, :id))
+  end
+
+  query :last_room_of, args: { user_id: :i64 }, returns: :i64? do
+    joins(:memberships).where(memberships: { user_id: arg(:user_id) }).order(id: :desc).pick(:id)
+  end
+
+  query :room_form_room, args: { id: :i64, user_id: :i64 }, returns: :RoomFormRoom? do
+    joins(:memberships).where(id: arg(:id), memberships: { user_id: arg(:user_id) })
+      .select(:id, :creator_id, name: coalesce(:name, ""), kind: expr(:room_kind))
+  end
+
+  query :account_bot_rooms, args: { id: :i64 }, returns: list(:AccountBotRoom) do
+    joins(:memberships).where(memberships: { user_id: arg(:id) }).without_directs.select(:id, name: coalesce(:name, "")).order(name: :nocase)
+  end
+
+  def revise_closed_room(room_id, ids, name)
+    transaction do
+      grant_room_members(room_id: room_id, ids: ids)
+      revoke_room_members(room_id: room_id, ids: ids)
+      become_closed_room(room_id: room_id)
+      rename_room(room_id: room_id, name: name)
+    end
+  end
+
+  def revise_open_room(room_id, name)
+    transaction do
+      become_open_room(room_id: room_id)
+      rename_room(room_id: room_id, name: name)
+    end
+  end
+
+  def remove_room(room_id)
+    transaction do
+      destroy_room(id: room_id)
+    end
+  end
+end

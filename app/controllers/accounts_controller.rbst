@@ -1,0 +1,48 @@
+# AccountsController: the account settings page and its update (name, logo, room-creation switch).
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+  end
+
+  before_action :ensure_can_administer, only: [:update]
+
+  def edit
+    flash = take_flash
+    page = account_page || raise("the account was not read back")
+    account_settings_row = account_settings || raise("the account settings were not read back")
+    flags = account_flags
+    admin = flags.admin == 1
+    include_banned = admin ? 1 : 0
+    @administrators = account_users(role: :administrator, include_banned: include_banned, user_id: current_user.id)
+    @members = account_users(role: :member, include_banned: include_banned, user_id: current_user.id)
+    back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @join_url = "#{request_base_url}/join/#{page.join_code}"
+    @body_class = account_body_class(flags)
+    has_administrators = !@administrators.empty?
+    has_members = !@members.empty?
+    @both_users = has_administrators ? has_members : false
+    # Lazy frame loads page 2 past 500 people.
+    @has_next_page = account_people_count(include_banned: include_banned) > 500
+    render :account_edit, locals: { logo_version: page.logo_version, flash: flash, name: page.name, qr_id: urlsafe_base64(@join_url), account_form_action: "/account.#{page.id}", restrict_room_creation: account_settings_row.restrict_room_creation, restrict_room_creation_off: !account_settings_row.restrict_room_creation, has_logo: account_settings_row.has_logo, can_administer: admin, back_url: back_room_id > 0 ? "/rooms/#{back_room_id}" : "/", version: setting(:app_version) }
+  end
+
+  # Singular resource `/account.<id>` routes via :format_extension; nested `settings` key stays explicit alongside params.expect.
+  params :AccountUpdate do
+    field :restrict, :string, in: :form, name: "account[settings][restrict_room_creation_to_administrators]", optional: true
+  end
+
+  def update
+    name = account_params[:name]
+    restrict = params[:restrict]
+    logo = account_params[:logo]
+    update_account(name, restrict, logo)
+    redirect_to("/account/edit", notice: :notice_saved)
+  end
+
+  private
+
+  def account_params = params.expect(account: [:name, { logo: :upload }])
+end

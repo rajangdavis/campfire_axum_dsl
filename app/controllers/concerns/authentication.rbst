@@ -1,0 +1,12 @@
+concern :Authentication do
+
+  before_action :authenticate do
+    # Bot-key paths (`/<id>-<token>`) authenticate inside bot routes; `?bot_key=` on regular pages returns 403 (deny_bots).
+    signed_out = current_user.nil?
+    bot_path = signed_out && request_path.match?(/\A\/rooms\/\d+\/\d+-[^\/]+\/messages(\/|\z)/)
+    key = signed_out && !bot_path ? (bot_key_param(request_query) || "") : ""
+    return head(403) unless key == "" || bot_actor(token: "", key: key.strip).nil?
+    return redirect_to("/session/new") if signed_out && !bot_path
+    "continue"
+  end
+end

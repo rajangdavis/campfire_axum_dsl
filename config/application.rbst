@@ -1,0 +1,123 @@
+# typed: false
+# Basecamp's Campfire in axum_dsl (no app Rust; mounts Rails' SQLite schema directly).
+application "campfire", version: "0.1.0" do
+  set :port, 8099
+  set :rust, :none
+  # Trust X-Forwarded-For for Ban.banned?(request.remote_ip); keep behind a proxy that sets it.
+  set :trust_forwarded_for, true
+
+  setting :secret_key, env: "SECRET_KEY_BASE", secret: true
+  cookies secret: :secret_key, format: :rails7
+
+  flash cookie: "_campfire_session",
+        notice: { notice_saved: "✓", notice_avatar: "It may take up to 30 minutes to change everywhere." },
+        alert: { room_not_found: "Room not found or inaccessible" }
+
+  use_layer :fetch_metadata
+  use_layer :method_override
+  use_layer :format_extension
+
+  use_layer :rack_defaults, security_headers: true, version: :app_version, revision: :git_revision, etag: true,
+            vary_accept: true, refresh_cookies: ["session_token"],
+            session_cookie: "_campfire_session", except: ["/assets", "/404.html", "/422.html", "/500.html", "/502.html"],
+            preload: %w[_reset.css actiontext.css animation.css autocomplete.css avatars.css base.css boosts.css buttons.css
+                        code.css colorize.css colors.css composer.css embeds.css filters.css flash.css inputs.css layout.css
+                        lexxy-content.css lexxy-editor.css lexxy-variables.css lexxy.css lightbox.css messages.css nav.css
+                        panels.css separators.css sidebar.css signup.css spinner.css trix.css utilities.css]
+
+  # Outside :rack_defaults so ETags hash the identity body; FRONT=0 disables Thruster/gzip for Rails tests.
+  use_layer :front, enabled: :front
+
+  # Rails merges query params under form fields (e.g. PUT ?involvement=).
+  set :merge_query_params, true
+
+  set :views, "app/views"
+  set :layout, :layout
+  set :turbo_frame_layout, :turbo_frame
+
+  # Matches Rails safe-list + Lexxy formatting (figure excluded so tables unwrap; bare URLs target="_blank").
+  sanitizer :message_body,
+            tags: %w[strong em b i p code pre tt samp kbd var sub sup dfn cite big small address hr br div span h1 h2 h3 h4 h5 h6
+                     ul ol li dl dt dd abbr acronym a img blockquote del ins s u mark table thead tbody tfoot tr th td],
+            attributes: %w[href src width height alt cite datetime title class name xml:lang abbr data-language],
+            link_rel: false,
+            autolink_target: "_blank",
+            attachments: { "application/vnd.actiontext.opengraph-embed" => :opengraph_embed, "application/vnd.campfire.mention" => :mention },
+            sound_partials: { text: :sound_with_text, image: :sound_with_image },
+            sounds: {
+              "56k" => ["sounds/56k.webp", 79, 33], "bell" => "🔔", "bezos" => "😆💭", "bueller" => "anyone?", "butts" => "👐 🚬",
+              "clowntown" => ["sounds/clowntown.webp", 210, 150], "cottoneyejoe" => "🎶🙉🎶 ", "crickets" => "hears crickets chirping",
+              "curb" => ["sounds/curb.webp", 150, 101], "dadgummit" => "dad gummit!! 🎣", "dangerzone" => ["sounds/dangerzone.webp", 157, 32],
+              "danielsan" => "🎆 🏆 🎆", "deeper" => ["sounds/top.webp", 188, 80], "ballmer" => "developers!",
+              "donotwant" => ["sounds/donotwant.webp", 150, 150], "drama" => ["sounds/drama.webp", 300, 16], "flawless" => "#flawless",
+              "glados" => "🤖💢", "gogogo" => "Go, go, go!", "greatjob" => ["sounds/greatjob.webp", 79, 16], "greyjoy" => "😖🎺",
+              "guarantee" => "guarantees it 👌", "heygirl" => "✨💁✨", "honk" => "HONK", "horn" => "🐶 ✂️ 🐱",
+              "horror" => "💀 💀 💀 💀 💀 💀 💀", "inconceivable" => "doesn't think it means what you think it means…",
+              "letitgo" => "❄️👩❄️⛄️❄️", "live" => "is DOING IT LIVE", "loggins" => ["sounds/loggins.webp", 200, 151],
+              "makeitso" => "make it so 👉", "noooo" => "👸💀😒", "nyan" => ["sounds/nyan.webp", 36, 15], "ohmy" => "raises an eyebrow 😏",
+              "ohyeah" => "isn't playing by the rules", "pushit" => ["sounds/pushit.webp", 104, 15], "rimshot" => "plays a rimshot",
+              "rollout" => "is rolling out 🚗", "rumble" => ["sounds/rumble.webp", 220, 150], "sax" => "🌇🎷🎶",
+              "secret" => "found a secret area 🔑", "sexyback" => "🔞", "story" => "and now you know…", "tada" => "plays a fanfare 🎏",
+              "tmyk" => "✨ ⭐️ The More You Know ✨ ⭐️", "totes" => "😁👍", "trololo" => "трололо", "trombone" => "plays a sad trombone",
+              "unix" => "knows this 💻", "vuvuzela" => "======<() ~ ♪ ~♫", "what" => ["sounds/what.webp", 100, 131],
+              "whoomp" => "👏‼️😎", "wups" => "wups!", "yay" => ["sounds/yay.webp", 103, 50], "yeah" => ["sounds/yeah.webp", 104, 15],
+              "yodel" => "📣🗻🙉"
+            }
+  setting :storage, env: "ACTIVE_STORAGE_PATH", default: "storage/files"
+  setting :response_cache_mb, env: "CAMPFIRE_RESPONSE_CACHE_MB", default: 64, type: :i64
+  setting :rate_limit, env: "RATE_LIMIT", default: 1, type: :i64
+  setting :front, env: "FRONT", default: 1, type: :i64
+  # 1 = id order (benchmark harness); 0 = Rails created_at order (parity).
+  setting :search_order_by_id, env: "CAMPFIRE_SEARCH_ORDER_BY_ID", default: 0, type: :i64
+  setting :app_version, env: "APP_VERSION", default: "0"
+  setting :git_revision, env: "GIT_REVISION", default: ""
+  setting :vapid_public_key, env: "VAPID_PUBLIC_KEY", default: ""
+  setting :vapid_private_key, env: "VAPID_PRIVATE_KEY", default: "" # plain so it stays optional
+
+  static "/assets", dir: "public", digest: true, max_age: 2592000, skip: [:authenticate, :allow_browser]
+
+  serve_file "/404.html", from: "public/errors/404.html", max_age: 2592000, skip: [:authenticate, :allow_browser]
+  serve_file "/422.html", from: "public/errors/422.html", max_age: 2592000, skip: [:authenticate, :allow_browser]
+  serve_file "/500.html", from: "public/errors/500.html", max_age: 2592000, skip: [:authenticate, :allow_browser]
+  serve_file "/502.html", from: "public/errors/502.html", max_age: 2592000, skip: [:authenticate, :allow_browser]
+  file "public/errors/404.html", as: :page_404
+  file "public/errors/422.html", as: :page_422
+  file "public/default-bot-avatar.svg", as: :default_bot_avatar_file
+  file "public/logos/app-icon.png", as: :stock_logo_file, binary: true
+  file "public/logos/app-icon-192.png", as: :stock_logo_small_file, binary: true
+  file "app/views/pwa/service-worker.js", as: :service_worker
+
+  database :sqlite, path: "campfire.sqlite3", env: "DATABASE_PATH"
+  migrations "db/migrate"
+
+  # Cross-table SQL expressions shared across models.
+  expr :now, type: :string, sql: "strftime('%Y-%m-%d %H:%M:%f', 'now')"
+  expr :logo_attached, type: :bool, sql: "EXISTS (SELECT 1 FROM active_storage_attachments WHERE record_type = 'Account' AND name = 'logo')"
+
+  use_dsl "test/laws/accounts.axum.rb"
+  use_dsl "test/laws/flash.axum.rb"
+
+  cable "/cable", authenticate_with: :user do
+    channel "PresenceChannel", room_param: :room_id, member_of: :room_for_user, on_subscribe: :connect_membership do
+      after_subscribe { |user, room_id| broadcast "user_#{user.id}_reads", "room_id" => room_id }
+    end
+    channel "TypingNotificationsChannel", room_param: :room_id, member_of: :room_class_for_user do
+      stream_for { |room| global_id_param(room.class_name, room.id, app: "campfire") }
+      perform :start do |user|
+        broadcast_to "action" => "start", "user" => json_object("id" => user.id, "name" => user.name)
+      end
+      perform :stop do |user|
+        broadcast_to "action" => "stop", "user" => json_object("id" => user.id, "name" => user.name)
+      end
+    end
+    channel "RoomMessagesChannel", signed_stream: :secret_key, member_of: :room_for_user
+    channel "Turbo::StreamsChannel", signed_stream: :secret_key
+    channel "ReadRoomsChannel" do
+      stream_from { |user| "user_#{user.id}_reads" }
+    end
+    channel "HeartbeatChannel"
+    channel "UnreadRoomsChannel" do
+      stream_from { |user| "user_#{user.id}_unreads" }
+    end
+  end
+end

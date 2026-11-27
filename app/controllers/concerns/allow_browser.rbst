@@ -1,0 +1,94 @@
+concern :AllowBrowser do
+  # Matches useragent gem 0.16.11 product precedence (Edge/Opera/Chrome/Safari/Firefox).
+  helper :pwa_browser, args: [:string], returns: :string do |agent|
+    return "Edge" if agent.include?("Edge/") && agent.match?(/Edge\/[0-9.]+\s*\z/)
+    return "Opera" if (agent.include?("Opera") && agent.match?(/\AOpera/)) || (agent.include?("OPR/") && agent.match?(/OPR\/[0-9.]+\s*\z/))
+    return "Chrome" if (agent.include?("Chrome/") && agent.match?(/\bChrome\//)) || (agent.include?("CriOS/") && agent.match?(/\bCriOS\//))
+    return "Safari" if agent.include?("AppleWebKit")
+    return "Firefox" if agent.include?("Firefox/") && agent.match?(/\bFirefox\//)
+    ""
+  end
+
+  helper :pwa_ios, args: [:string], returns: :bool do |agent|
+    agent.include?("iPhone") || agent.include?("iPad")
+  end
+
+  helper :pwa_android, args: [:string], returns: :bool do |agent|
+    agent.include?("Android")
+  end
+
+  helper :pwa_os, args: [:string], returns: :string do |agent|
+    return "Android" if agent.include?("Android")
+    return "iPad" if agent.include?("(iPad")
+    return "iPhone" if agent.include?("(iPhone")
+    return "macOS" if agent.include?("(Macintosh")
+    return "Windows" if agent.include?("(Windows") || pwa_browser(agent) == "Edge"
+    return "ChromeOS" if agent.include?("CrOS")
+    return "Linux" if agent.include?("Linux")
+    ""
+  end
+
+  helper :pwa_flag, args: [:string, :string], returns: :bool do |agent, which|
+    browser = pwa_browser(agent)
+    ios = pwa_ios(agent)
+    android = pwa_android(agent)
+    desktop = !ios && !android
+    chrome = browser == "Chrome"
+    firefox = browser == "Firefox"
+    safari = browser == "Safari"
+    edge = browser == "Edge"
+    case which
+    when "sc_ios" then (safari || chrome) && ios
+    when "ff_android" then firefox && android
+    when "edge_desktop" then edge && desktop
+    when "ff_desktop" then firefox && desktop
+    when "chrome_desktop" then chrome && desktop
+    when "chrome_android" then chrome && android
+    when "safari_desktop" then safari && desktop
+    when "ffchrome_desktop" then (firefox || chrome) && desktop
+    when "windows" then pwa_os(agent) == "Windows"
+    when "install_hidden" then chrome || (firefox && !android)
+    when "edge" then edge
+    else false
+    end
+  end
+
+  helper :pwa_part, args: [:string, :i64], returns: :i64 do |tail, index|
+    token = (tail.split.first || "").tr("_", ".")
+    part = token.split(".")[index] || ""
+    part.to_i
+  end
+
+  # Campfire's minimum browser versions (Safari 17.2, Chrome 120, Firefox 121, Opera 104); bots and unversioned UAs pass.
+  helper :pwa_blocked, args: [:string], returns: :bool do |agent|
+    return false if agent.empty? || agent.strip.empty?
+    return false if (agent.include?("(") && agent.match?(/\([^)]*[Bb][Oo][Tt]/)) || agent.include?("Chrome-Lighthouse")
+    browser = pwa_browser(agent)
+    return pwa_part(agent.include?("CriOS/") ? agent.sub(/\A.*?\bCriOS\//, "") : agent.sub(/\A.*?\bChrome\//, ""), 0) < 120 if browser == "Chrome"
+    return pwa_part(agent.sub(/\A.*?\bFirefox\//, ""), 0) < 121 if browser == "Firefox"
+    return false if browser == "Opera" && !agent.include?("Version/") && !agent.include?("OPR/")
+    return pwa_part(agent.include?("Version/") ? agent.sub(/\A.*?\bVersion\//, "") : agent.sub(/\A.*?\bOPR\//, ""), 0) < 104 if browser == "Opera"
+    return false if browser != "Safari"
+    tail = agent.sub(/\A.*?\bVersion\//, "")
+    return pwa_part(tail, 0) < 17 || (pwa_part(tail, 0) == 17 && pwa_part(tail, 1) < 2) if agent.include?("Version/")
+    return false unless agent.match?(/(CPU iPhone OS |CPU OS )\d/)
+    ios = agent.sub(/\A.*?(CPU iPhone OS |CPU OS )/, "")
+    pwa_part(ios, 0) < 17 || (pwa_part(ios, 0) == 17 && pwa_part(ios, 1) < 2)
+  end
+
+  # ApplicationPlatform#apple_messages?: Apple Messages spoofs both the Facebook and Twitter bots.
+  helper :pwa_apple_messages, args: [:string], returns: :bool do |agent|
+    lowered = agent.downcase
+    lowered.include?("facebookexternalhit") && lowered.include?("twitterbot")
+  end
+
+  # Declared after :authenticate so it runs first (axum layers wrap outward); /account/logo skips rack_defaults.
+  helper :pwa_live_marker, args: [:string], returns: :string do |path|
+    path == "/account/logo" ? "live" : ""
+  end
+
+  before_action :allow_browser do
+    return render(:incompatible_browser, locals: { title: pwa_apple_messages(user_agent) ? "Campfire" : "Unsupported browser", logo_version: (account_page || raise("the account was not read back")).logo_version, signed_in: false, user_id: "", user_name: "" }, headers: { "X-Rack-Defaults" => pwa_live_marker(request_path) }) if pwa_blocked(user_agent)
+    "continue"
+  end
+end

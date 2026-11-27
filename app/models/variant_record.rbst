@@ -1,0 +1,12 @@
+model :VariantRecord, table: :active_storage_variant_records do
+  # ActiveStorage::VariantRecord. A blob's variants, deleted with the blob (a destroyed message's file here; the logo's and an avatar's
+  # by `purge`, derived from has_one_attached).
+  execute :purge_blob_variant_records, args: { ids: :string } do
+    where(blob_id: in_ids(arg(:ids))).delete_all
+  end
+
+  # create_or_find_by!(variation_digest:): the record of the source blob, found by its key.
+  execute :create_variant_record, args: { blob_key: :string, digest: :string } do
+    insert_from(Blob.where(key: arg(:blob_key)), blob_id: :id, variation_digest: arg(:digest))
+  end
+end

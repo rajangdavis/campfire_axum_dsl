@@ -1,0 +1,35 @@
+{% args is_current:, transfer_url:, qr_id: %}
+<fieldset>
+  <legend class="gap">
+    {{ image_tag "laptop.svg", aria: { hidden: "true" }, class: "colorize--black", size: 36 }}
+    {{ image_tag "transfer.svg", aria: { hidden: "true" }, class: "colorize--black", size: 36 }}
+    {{ image_tag "mobile-phone.svg", aria: { hidden: "true" }, class: "colorize--black", size: 36 }}
+  </legend>
+
+  <div class="flex flex-column gap">
+    {% if is_current %}
+      <label class="for-screen-reader" for="session_transfer_url">Use this link to login automatically on another device</label>
+    {% else %}
+      <div class="flex align-center gap justify-center">
+        {{ image_tag "crown.svg", aria: { hidden: "true" }, class: "flex-item-no-shrink colorize--black", size: 16 }}
+        <label for="session_transfer_url">Share to get them back into their account</label>
+      </div>
+    {% endif %}
+    <input class="input" id="session_transfer_url" readonly type="text" value="{{ transfer_url }}">
+
+    <div class="flex align-center center gap">
+      {% link_to "/qr_code/{{ qr_id }}", class: "btn", data: { action: "lightbox#open", lightbox_target: "image", lightbox_url_value: "/qr_code/{{ qr_id }}" } %}
+        <span class="for-screen-reader">Show auto-login QR code</span>
+        {{ image_tag "qr-code.svg", aria: { hidden: "true" }, class: "colorize--black", size: 20 }}
+      {% endlink_to %}
+      <button class="btn" data-action="copy-to-clipboard#copy" data-controller="copy-to-clipboard" data-copy-to-clipboard-content-value="{{ transfer_url }}" data-copy-to-clipboard-success-class="btn--success">
+        <span class="for-screen-reader">Copy auto-login link</span>
+        {{ image_tag "copy-paste.svg", aria: { hidden: "true" }, class: "flex-item-no-shrink colorize--black", size: 20 }}
+      </button>
+      <button class="btn" data-action="web-share#share" data-controller="web-share" data-web-share-text-value="This is your own private sign-in URL, DO NOT SHARE IT. Use it to sign-in on another device or if you get locked out." data-web-share-title-value="Your sign-in link" data-web-share-url-value="{{ transfer_url }}" hidden="hidden">
+        <span class="for-screen-reader">Share auto-login link</span>
+        {{ image_tag "share.svg", aria: { hidden: "true" }, class: "flex-item-no-shrink colorize--black", size: 20 }}
+      </button>
+    </div>
+  </div>
+</fieldset>

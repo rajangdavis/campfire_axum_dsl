@@ -1,0 +1,83 @@
+model :Membership, table: :memberships do
+  belongs_to :room, model: :Room
+  belongs_to :user, model: :User
+
+  expr :unread_marker, type: :bool, sql: "{t}.unread_at IS NOT NULL"
+  expr :connection_cutoff, type: :string, sql: "strftime('%Y-%m-%d %H:%M:%f', 'now', '-60 seconds')"
+  expr :next_connections, type: :i64,
+       sql: "CASE WHEN {t}.connected_at IS NOT NULL AND {t}.connected_at >= strftime('%Y-%m-%d %H:%M:%f', 'now', '-60 seconds') THEN {t}.connections + 1 ELSE 1 END"
+
+  enum :involvement, %w[ invisible nothing mentions everything ].index_by(&:itself), prefix: :involved_in
+
+  scope :without_direct_rooms, -> { joins(:room).where.not(room: { type: "Rooms::Direct" }) }
+  scope :visible, -> { not_involved_in_invisible }
+  scope :unread, -> { where.not(unread_at: nil) }
+
+  execute :deactivate_user_memberships, args: { id: :i64 } do
+    where(user_id: arg(:id), room_id: Room.where.not(type: "Rooms::Direct").select(:id)).delete_all
+  end
+
+  query :involvement_for, args: { room_id: :i64, user_id: :i64 }, returns: :string? do
+    where(room_id: arg(:room_id), user_id: arg(:user_id)).pick(:involvement)
+  end
+
+  execute :set_involvement, args: { room_id: :i64, user_id: :i64, involvement: :string } do
+    where(room_id: arg(:room_id), user_id: arg(:user_id)).update(involvement: arg(:involvement))
+  end
+
+  query :involvement_hides_room, args: { room_id: :i64, user_id: :i64 }, returns: list(:RoomMember) do
+    joins(:room).where(room_id: arg(:room_id), user_id: arg(:user_id), involvement: "invisible").where.not(room: { type: "Rooms::Direct" }).select(:user_id)
+  end
+
+  query :involvement_shows_room, args: { room_id: :i64, user_id: :i64, previous: :string }, returns: list(:RoomMember), sql: <<~SQL
+    SELECT m.user_id AS user_id FROM memberships m JOIN rooms r ON r.id = m.room_id
+    WHERE m.room_id = :room_id AND m.user_id = :user_id AND m.involvement <> 'invisible' AND :previous = 'invisible'
+      AND r.type <> 'Rooms::Direct'
+  SQL
+
+  query :room_member_ids, args: { room_id: :i64 }, returns: list(:RoomMember) do
+    where(room_id: arg(:room_id)).order(:id).select(:user_id)
+  end
+
+  query :revoked_room_members, args: { room_id: :i64, ids: :string }, returns: list(:RoomMember) do
+    where(room_id: arg(:room_id)).where.not(user_id: in_ids(arg(:ids))).order(:id).select(:user_id)
+  end
+
+  execute :revoke_room_members, args: { room_id: :i64, ids: :string } do
+    where(room_id: arg(:room_id)).where.not(user_id: in_ids(arg(:ids))).delete_all
+  end
+
+  execute :grant_room_member, args: { room_id: :i64, user_id: :i64 } do
+    insert(room_id: arg(:room_id), user_id: arg(:user_id), involvement: "mentions")
+  end
+
+  execute :grant_access_to_all_users, args: { id: :i64 } do
+    insert_from(User.active.order(:id), room_id: arg(:id), user_id: :id, involvement: "mentions", on_duplicate: :skip)
+  end
+
+  # `ids` is comma-joined integers parsed via json_each (SQLite parameter list workaround).
+  execute :grant_room_members, args: { room_id: :i64, ids: :string } do
+    insert_from(User.where(id: in_ids(arg(:ids))).order(:id), room_id: arg(:room_id), user_id: :id, involvement: "mentions", on_duplicate: :skip)
+  end
+
+  execute :grant_direct_members, args: { room_id: :i64, ids: :string } do
+    insert_from(User.where(id: in_ids(arg(:ids))).order(:id), room_id: arg(:room_id), user_id: :id, involvement: "everything", on_duplicate: :skip)
+  end
+
+  # Marks visible, disconnected memberships (outside 60s CONNECTION_TTL) unread on new message.
+  execute :receive_message, args: { room_id: :i64, creator_id: :i64, created_at: :string } do
+    where(connected_at: nil).or(where(lt(:connected_at, expr(:connection_cutoff))))
+      .where(room_id: arg(:room_id)).visible.where.not(user_id: arg(:creator_id))
+      .update_all(unread_at: arg(:created_at), updated_at: expr(:now))
+  end
+
+  # PresenceChannel on_subscribe: clears unread_at and increments live connection count without touching updated_at.
+  execute :connect_membership, args: { room_id: :i64, user_id: :i64 } do
+    where(user_id: arg(:user_id), room_id: arg(:room_id))
+      .update_all(connections: expr(:next_connections), connected_at: expr(:now), unread_at: nil)
+  end
+
+  execute :grant_open_rooms_to, args: { user_id: :i64 } do
+    insert_from(Room.opens.order(:id), room_id: :id, user_id: arg(:user_id), involvement: "mentions", on_duplicate: :skip)
+  end
+end

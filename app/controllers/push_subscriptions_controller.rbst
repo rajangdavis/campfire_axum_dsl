@@ -1,0 +1,53 @@
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+    logo_version = account_logo_version || ""
+  end
+
+  def index
+    flags = current_flags
+    @subscriptions = push_subscriptions_for(user_id: current_user.id)
+    @back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    render :push_subscriptions
+  end
+
+
+  params :NewPushSubscription do
+    field :endpoint, :string, in: :form, name: "push_subscription[endpoint]", default: ""
+    field :p256dh_key, :string, in: :form, name: "push_subscription[p256dh_key]", default: ""
+    field :auth_key, :string, in: :form, name: "push_subscription[auth_key]", default: ""
+  end
+
+  def create
+    valid = push_endpoint_valid(endpoint: params[:endpoint]) == 1
+    existing = own_push_subscription(user_id: current_user.id, endpoint: params[:endpoint], p256dh_key: params[:p256dh_key], auth_key: params[:auth_key])
+    return head :unprocessable_entity unless valid
+    fresh = existing.nil?
+    if fresh
+      create_push_subscription(user_id: current_user.id, endpoint: params[:endpoint], p256dh_key: params[:p256dh_key], auth_key: params[:auth_key], user_agent: user_agent)
+    end
+    touch_push_subscription(id: existing.nil? ? 0 : existing.id) # id 0 matches nothing
+    head :ok
+  end
+
+  params :PushSubscriptionPath do
+  end
+
+  def destroy
+    delete_own_push_subscription(user_id: current_user.id, id: params[:id])
+    redirect_to("/users/me/push_subscriptions")
+  end
+
+  params :PushSubscriptionTestPath do
+    field :push_subscription_id, :i64, in: :path
+  end
+
+  def test_notification
+    own_push_subscription_id!(user_id: current_user.id, id: params[:push_subscription_id])
+    redirect_to("/users/me/push_subscriptions")
+  end
+end

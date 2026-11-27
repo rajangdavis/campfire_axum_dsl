@@ -1,0 +1,49 @@
+{% args bot_id:, name:, title:, avatar_version:, bot_key:, rooms:, base_url: %}
+<li class="flex flex-column gap flush fill-shade border-radius pad-block pad-inline-double">
+  <div class="flex align-center gap">
+    <figure class="avatar flex-item--no-shrink" style="--avatar-size: 2.65em;">
+      {% link_to "/users/{{ bot_id }}", title: "{{ title }}", class: "btn avatar", data: { turbo_frame: "_top" } %}<img aria-hidden="true" loading="lazy" src="/users/{{ rails_signed_id bot_id, purpose: "user/avatar", secret: :secret_key }}/avatar?v={{ avatar_version }}" width="48" height="48" />{% endlink_to %}
+    </figure>
+
+    <div class="min-width">
+      <div class="overflow-ellipsis txt-large"><strong>{{ name }}</strong></div>
+    </div>
+
+    {% link_to "/account/bots/{{ bot_id }}/edit", class: "btn flex-item-justify-end", style: "view-transition-name: chat-bot-{{ bot_id }}" %}
+      {{ image_tag "pencil.svg", aria: { hidden: "true" }, size: 20 }}
+      <span class="for-screen-reader">Edit {{ name }}</span>
+    {% endlink_to %}
+  </div>
+
+  {% for room in rooms %}
+    <fieldset class="gap max-width pad border border-radius">
+      <legend class="min-width txt-align-start pad-inline">
+        <strong class="overflow-ellipsis">{{ room.name }}</strong>
+      </legend>
+      <div class="flex align-center gap">
+        {{ image_tag "messages-outlined.svg", aria: { hidden: "true" }, class: "colorize--black", size: 24 }}
+        <div class="flex-item-grow">
+          <input type="text" class="input full-width fill-white" value="curl -d 'Hello!' {{ base_url }}/rooms/{{ room.id }}/{{ bot_key }}/messages" aria-label="curl command for posting messages" readonly>
+        </div>
+        <div class="txt-small">
+          <button class="btn" data-controller="copy-to-clipboard" data-action="copy-to-clipboard#copy" data-copy-to-clipboard-success-class="btn--success" data-copy-to-clipboard-content-value="curl -d 'Hello!' {{ base_url }}/rooms/{{ room.id }}/{{ bot_key }}/messages">
+            {{ image_tag "copy-paste.svg", aria: { hidden: "true" }, size: 20 }}
+            <span class="for-screen-reader">Copy message command</span>
+          </button>
+        </div>
+      </div>
+      <div class="flex align-center gap">
+        {{ image_tag "attachment.svg", aria: { hidden: "true" }, class: "colorize--black", size: 24 }}
+        <div class="flex-item-grow">
+          <input type="text" class="input full-width fill-white" value="curl -F &quot;attachment=@/path/to/file&quot; {{ base_url }}/rooms/{{ room.id }}/{{ bot_key }}/messages" aria-label="curl command for posting attachments" readonly>
+        </div>
+        <div class="txt-small">
+          <button class="btn" data-controller="copy-to-clipboard" data-action="copy-to-clipboard#copy" data-copy-to-clipboard-success-class="btn--success" data-copy-to-clipboard-content-value="curl -F &quot;attachment=@/path/to/file&quot; {{ base_url }}/rooms/{{ room.id }}/{{ bot_key }}/messages">
+            {{ image_tag "copy-paste.svg", aria: { hidden: "true" }, size: 20 }}
+            <span class="for-screen-reader">Copy attachment command</span>
+          </button>
+        </div>
+      </div>
+    </fieldset>
+  {% endfor %}
+</li>

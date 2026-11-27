@@ -1,0 +1,23 @@
+model :"Rooms::Direct", inherits_from: :Room do
+  # app/models/rooms/direct.rb. Rooms::Direct.create_for({}, users:): no name; Room's `belongs_to :creator, default: -> { Current.user }`.
+  # insert! writes the type.
+  query :insert_direct_room, args: { creator_id: :i64 }, returns: :i64 do
+    insert!(creator_id: arg(:creator_id), returning: :id)
+  end
+
+  # Rooms::Direct.find_or_create_for(users): the room the people already share, else a new one with a membership for each
+  # of them, in one transaction. The room's id.
+  def find_or_create_direct_room(ids, creator_id)
+    found = direct_room_for(ids: ids)
+    room_id = if found.nil?
+      transaction do
+        id = insert_direct_room(creator_id: creator_id)
+        grant_direct_members(room_id: id, ids: ids)
+        id
+      end
+    else
+      found
+    end
+    room_id
+  end
+end

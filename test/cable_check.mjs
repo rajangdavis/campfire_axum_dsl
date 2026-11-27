@@ -1,4 +1,4 @@
-// The Action Cable layer of the Campfire e2e (campfire.axum.rb's `cable "/cable"`), driven over a real
+// The Action Cable layer of the Campfire e2e (config/application.rbst's `cable "/cable"`), driven over a real
 // WebSocket with node alone: sign in, read the room page for the Turbo signed stream name it renders, then
 // speak actioncable-v1-json. The check is the readiness contract the parity harness waits for
 // (once-campfire-rust/parity/capture/readiness.ts: the socket open; every subscription confirmed or rejected):

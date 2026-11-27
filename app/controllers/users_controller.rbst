@@ -1,0 +1,75 @@
+controller do
+
+  def new
+    return redirect_to("/") unless signed_in_user_id(token: cookie(:session_token).to_s).nil?
+    acct = account_page
+    return text("", status: 404, content_type: "text/html") if acct.nil? || acct.join_code != params[:join_code]
+    has_admin = acct.admin_email != ""
+    render :users_new, from: acct, locals: { body_class: "signup #{account_logo_class}".strip, account_name: acct.name, has_admin: has_admin, version: setting(:app_version), signed_in: false, user_id: "", user_name: "" }
+  end
+
+  params :JoinCreate do
+    field :join_code, :string, in: :path
+  end
+
+  # Duplicate email hits the unique index (RecordNotUnique) and redirects to sign-in with email prefilled.
+  def create
+    return render plain: "", status: :unprocessable_entity if user_params[:name].nil? || user_params[:email_address].nil? || user_params[:password].nil?
+    return redirect_to("/") unless signed_in_user_id(token: cookie(:session_token).to_s).nil?
+    acct = account_page
+    return text("", status: 404, content_type: "text/html") if acct.nil? || acct.join_code != params[:join_code]
+    begin
+      token = random_token
+      started = sign_up_user(user_params[:name].to_s, user_params[:email_address].to_s, user_params[:password].to_s, user_params[:avatar], token, request_ip, user_agent)
+      return render plain: "the session was not started", status: :internal_server_error if started != 1
+      set_cookie :session_token, token, http_only: true, same_site: :lax, permanent: true
+      redirect_to("/")
+    rescue ActiveRecord::RecordNotUnique
+      redirect_to("/session/new?email_address=#{url_encode(user_params[:email_address].to_s)}")
+    end
+  end
+
+  # session_transfer.html leaves its auto-submitting <form> unclosed to match Rails' DOM tree.
+  def show_transfer
+    render :session_transfer, locals: { body_class: account_logo_class, logo_version: account_logo_version || "", transfer_id: params[:id], signed_in: false, user_id: "", user_name: "" }
+  end
+
+  # 4-hour signed transfer token; expired/bad token returns 400 with Turbo Stream content type to match Rails.
+  def update_transfer
+    id = find_signed(params[:id], purpose: "user/transfer", secret: :secret_key, check_expiry: true)
+    return text("", status: 400, content_type: "text/vnd.turbo-stream.html") if id.nil?
+    user = active_user_by_id(id: id)
+    return text("", status: 400, content_type: "text/vnd.turbo-stream.html") if user.nil?
+    token = random_token
+    started = start_session(token: token, user_id: user.id, ip: request_ip, agent: user_agent)
+    return render plain: "the session was not started", status: :internal_server_error if started != 1
+    set_cookie :session_token, token, http_only: true, same_site: :lax, permanent: true
+    redirect_to("/")
+  end
+
+  params :UserPath do
+  end
+
+  def show
+    page = user_page_row!(id: params[:id])
+    flags = current_flags
+    @can_administer = flags.admin == 1
+    @is_bot = page.bot?
+    @is_active = page.active?
+    @show_transfer = @can_administer && @is_active && !@is_bot
+    @transfer_url = if @show_transfer
+      "#{request_base_url}/session/transfers/#{rails_signed_id_for(page.id, purpose: "user/transfer", secret: :secret_key, expires_in: 14400)}"
+    else
+      ""
+    end
+    @qr_id = @show_transfer ? urlsafe_base64(@transfer_url) : ""
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    referrer = request_referrer
+    @back_url = referrer.empty? || referrer == "#{request_base_url}/users/#{params[:id]}" ? "/" : referrer
+    render :user_show, from: page, locals: { title: page.name, logo_version: account_logo_version || "", signed_in: true, user_id: current_user.id, user_name: current_user.name, target_id: page.id, is_current: page.id == current_user.id, is_deactivated: page.status == 1, is_banned: page.status == 2, show_ban: @can_administer && page.id != current_user.id }
+  end
+
+  private
+
+  def user_params = params.expect(user: [:name, :avatar, :email_address, :password])
+end

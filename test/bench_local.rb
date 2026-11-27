@@ -5,7 +5,7 @@
 # here with each other, never with the published table.
 #
 #   ruby test/bench_local.rb CRATE_DIR BINARY [--duration S] [--conc N] [--routes a,b] [--label NAME]
-#                                             [--repeat N] [--data-dir NAME=DIR ... | --binary NAME=PATH ...]
+#                                             [--server-log PATH] [--repeat N] [--data-dir NAME=DIR ... | --binary NAME=PATH ...]
 #
 # `make bench-local` builds both and runs it. Every response is checked against its contract, as in the real
 # run; the post_message writes are not reconciled against the database afterwards (validate_acks), which the
@@ -22,7 +22,7 @@
 # Binary A/B. Each `--binary NAME=PATH` is a saved release binary (`make bench-local` keeps every build as
 # /tmp/campfire_bench_bins/LABEL/campfire) measured against the fresh BINARY under the name --label: the same seed
 # copy, warm-up, load and alternating order, only the executable differs. The server is started from the directory
-# holding its binary, because it serves public/ and reads pwa/ from the working directory, so a saved binary sits
+# holding its binary, because it serves public/ and reads app/views/pwa/ from the working directory, so a saved binary sits
 # beside copies of both (the Makefile saves them together) and each variant runs in its own crate directory. A missing
 # binary is refused before anything starts. Binary and data-dir variants are not combined (that would be a matrix, and
 # a trial that changes two things says nothing about either); every binary variant uses the system's temporary directory.
@@ -44,6 +44,7 @@ OptionParser.new do |parser|
   parser.on("--routes LIST") { |v| options[:routes] = v }
   parser.on("--label NAME") { |v| options[:label] = v }
   parser.on("--port N", Integer) { |v| options[:port] = v }
+  parser.on("--server-log PATH") { |v| options[:server_log] = v }
   parser.on("--repeat N", Integer) { |v| options[:repeat] = v }
   parser.on("--data-dir NAME=DIR") do |v|
     name, dir = v.split("=", 2)
@@ -58,7 +59,7 @@ OptionParser.new do |parser|
 end.parse!
 abort "--repeat must be at least 1" if options[:repeat] < 1
 abort "--data-dir and --binary vary one thing each; use one or the other" unless options[:data_dirs].empty? || options[:binaries].empty?
-# A variant is [name, data dir, binary, crate dir]. Saved binaries run from the directory they sit in (their own public/ and pwa/).
+# A variant is [name, data dir, binary, crate dir]. Saved binaries run from the directory they sit in (their own public/ and app/).
 variants =
   if options[:binaries].empty?
     (options[:data_dirs].empty? ? [["tmp", Dir.tmpdir]] : options[:data_dirs]).map { |name, dir| [name, dir, binary, crate] }
@@ -69,9 +70,13 @@ variants =
 abort "variant names must differ" if variants.map(&:first).uniq.size != variants.size
 variants.each { |name, dir,| abort "#{name}: #{dir} is not a directory" unless File.directory?(dir) }
 
-seed = File.join(verification, "fixtures/default")
+# A projected hook runs in a scratch copy of the workspace, which lacks the gitignored seed: BENCH_SEED names it, else it
+# is looked for beside the saved projects folder (PARITY_WORKSPACE, /work), as the parity targets find theirs.
+seed_candidates = [ENV["BENCH_SEED"], File.join(verification, "fixtures/default"),
+                   *[ENV["PARITY_WORKSPACE"], "/work", "/workspace"].compact.map { |w| File.join(w, "once-campfire-verification/fixtures/default") }].compact
+seed = seed_candidates.find { |dir| File.file?(File.join(dir, "labels.json")) } || seed_candidates[1]
 loadgen = ENV.fetch("LOADGEN", File.join(verification, "loadgen/target/release/loadgen"))
-abort "no seed at #{seed} (bin/seed in once-campfire-verification)" unless File.file?(File.join(seed, "labels.json"))
+abort "no seed at #{seed_candidates.join(' or ')} (bin/seed in once-campfire-verification)" unless File.file?(File.join(seed, "labels.json"))
 abort "no load generator at #{loadgen}" unless File.executable?(loadgen)
 labels = JSON.parse(File.read(File.join(seed, "labels.json")))
 env = File.readlines(File.join(seed, "reference.env"), chomp: true).reject { |l| l.empty? || l.start_with?("#") }.to_h { |l| l.split("=", 2) }
@@ -98,7 +103,7 @@ trial = lambda do |parent, binary, crate|
     prepare_storage(seed, data)
     server_env = { "SECRET_KEY_BASE" => env.fetch("SECRET_KEY_BASE"), "DATABASE_PATH" => File.join(data, "db/production.sqlite3"),
       "ACTIVE_STORAGE_PATH" => File.join(data, "files"), "PORT" => options[:port].to_s, "BIND" => "127.0.0.1",
-      # The harness's search contract orders by message id; the app's default is Rails' created_at order (campfire.axum.rb).
+      # The harness's search contract orders by message id; the app's default is Rails' created_at order (config/application.rbst).
       "CAMPFIRE_SEARCH_ORDER_BY_ID" => "1" }
     log = File.join(data, "server.log")
     pid = spawn(server_env, File.expand_path(binary), chdir: crate, out: log, err: log)
@@ -126,6 +131,9 @@ trial = lambda do |parent, binary, crate|
     ensure
       Process.kill("TERM", pid) rescue nil
       Process.wait(pid) rescue nil
+      # --server-log: every trial's server output is appended to PATH (a build with `set :profile` writes its spans there;
+      # `make profile` summarises them).
+      File.write(options[:server_log], File.read(log), mode: "a") if options[:server_log] && File.file?(log)
     end
   end
 end

@@ -1,0 +1,6 @@
+{% content_for :title %}Campfire{% endcontent_for %}{% content_for :body_class %}{{ body_class }}{% endcontent_for %}
+<turbo-frame id="involvement_rooms_{{ kind }}_{{ room_id }}" data-controller="turbo-frame" data-action="notifications:ready@window->turbo-frame#load" data-turbo-frame-url-param="/rooms/{{ room_id }}/involvement">
+  {% button_to "/rooms/{{ room_id }}/involvement?involvement={{ @next_involvement }}", method: "put", role: "checkbox", aria: { checked: "true", labelledby: "involvement_label_rooms_{{ kind }}_{{ room_id }}" }, tabindex: "0", class: "btn {{ @involvement }}" %}
+    {% if bell_mentions %}{{ image_tag "notification-bell-mentions.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}{% if bell_everything %}{{ image_tag "notification-bell-everything.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}{% if bell_nothing %}{{ image_tag "notification-bell-nothing.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}{% if bell_invisible %}{{ image_tag "notification-bell-invisible.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}<span class="for-screen-reader" id="involvement_label_rooms_{{ kind }}_{{ room_id }}">{{ @label }}</span>
+  {% endbutton_to %}
+</turbo-frame>

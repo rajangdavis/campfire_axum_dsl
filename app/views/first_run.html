@@ -1,0 +1,56 @@
+{% content_for :title %}Set up Campfire{% endcontent_for %}{% content_for :body_class %}signup{% endcontent_for %}
+{% form_with class: "center max-width", multipart: true, url: "/first_run", accept_charset: "UTF-8", method: "post" %}
+  <section class="nametag u-relative">
+    <div class="flex justify-center align-center pad-block">
+      {{ image_tag "lanyard.svg", aria: { hidden: "true" }, class: "nametag__lanyard" }}
+    </div>
+
+    <div class="nametag__inner flex flex-column gap">
+      <fieldset class="flex flex-column center-block">
+        <legend class="txt-large txt-align-center"><strong>Set up Campfire</strong></legend>
+
+        <label class="align-center center avatar__form gap" data-controller="upload-preview">
+          <div class="btn input--file">
+            {{ image_tag "camera.svg", aria: { hidden: "true" } }}
+            <input class="input" accept="image/*" data-upload-preview-target="input" data-action="upload-preview#previewImage" type="file" name="user[avatar]" id="user_avatar">
+            <span class="for-screen-reader">Add your avatar</span>
+          </div>
+
+          <div class="btn avatar input--file txt-xx-large">
+            {{ image_tag "default-avatar.svg", aria: { hidden: "true" }, alt: "Add your avatar", data: { upload_preview_target: "image" } }}
+            <span class="for-screen-reader">Avatar</span>
+          </div>
+        </label>
+      </fieldset>
+
+      <div class="flex align-center gap">
+        {{ partial :translation_button, en: "Enter your name", es: "Introduce tu nombre", fr: "Entrez votre nom", hi: "अपना नाम दर्ज करें", de: "Geben Sie Ihren Namen ein", pt: "Insira seu nome", ja: "お名前を入力してください" }}
+        <label class="flex align-center gap flex-item-grow txt-large input input--actor">
+          <input class="input" autocomplete="name" placeholder="Name" autofocus="autofocus" required="required" data-1p-ignore="true" type="text" name="user[name]" id="user_name">
+          {{ image_tag "person.svg", aria: { hidden: "true" }, class: "colorize--black", size: 24 }}
+        </label>
+      </div>
+
+      <div class="flex align-center gap">
+        {{ partial :translation_button, en: "Enter your email address", es: "Introduce tu correo electrónico", fr: "Entrez votre adresse courriel", hi: "अपना ईमेल पता दर्ज करें", de: "Geben Sie Ihre E-Mail-Adresse ein", pt: "Insira seu endereço de email", ja: "メールアドレスを入力してください" }}
+        <label class="flex align-center gap flex-item-grow txt-large input input--actor">
+          <input class="input" autocomplete="username" placeholder="Email address" required="required" type="email" name="user[email_address]" id="user_email_address">
+          {{ image_tag "email.svg", aria: { hidden: "true" }, class: "colorize--black", size: 24 }}
+        </label>
+      </div>
+
+      <div class="flex align-center gap">
+        {{ partial :translation_button, en: "Enter your password", es: "Introduce tu contraseña", fr: "Saisissez votre mot de passe", hi: "अपना पासवर्ड दर्ज करें", de: "Geben Sie Ihr Passwort ein", pt: "Insira sua senha", ja: "パスワードを入力してください" }}
+        <label class="flex align-center gap flex-item-grow txt-large input input--actor">
+          <input class="input" autocomplete="new-password" placeholder="Password" required="required" maxlength="72" size="72" type="password" name="user[password]" id="user_password">
+          {{ image_tag "password.svg", aria: { hidden: "true" }, class: "colorize--black", size: 24 }}
+        </label>
+      </div>
+
+      <button class="btn btn--reversed center txt-large" type="submit" name="button">
+        {{ image_tag "arrow-right.svg", aria: { hidden: "true" } }}
+        <span class="for-screen-reader">Save</span>
+      </button>
+    </div>
+  </section>
+{% endform_with %}

@@ -1,0 +1,16 @@
+model :"Rooms::Closed", inherits_from: :Room do
+  # app/models/rooms/closed.rb. Rooms::Closed.create!: the id comes from RETURNING; insert! writes the type.
+  query :insert_closed_room, args: { name: :string, creator_id: :i64 }, returns: :i64 do
+    insert!(name: arg(:name), creator_id: arg(:creator_id), returning: :id)
+  end
+
+  # Rooms::Closed.create_for(room_params, users: ...): the room and a membership for each checked person (an unknown id
+  # grants nothing), in one transaction. The new room's id.
+  def create_closed_room(name, creator_id, ids)
+    transaction do
+      id = insert_closed_room(name: name, creator_id: creator_id)
+      grant_room_members(room_id: id, ids: ids)
+      id
+    end
+  end
+end

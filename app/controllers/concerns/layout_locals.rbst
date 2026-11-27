@@ -1,0 +1,12 @@
+# Layout locals computed lazily only when a rendered layout reads them.
+concern :LayoutLocals do
+  view_local :account_css do
+    account_custom_styles
+  end
+  view_local :vapid_key do
+    setting(:vapid_public_key)
+  end
+  view_local :flash do
+    no_flash
+  end
+end

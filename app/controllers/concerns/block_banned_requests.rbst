@@ -1,0 +1,7 @@
+concern :BlockBannedRequests do
+  # Rejects non-GET/HEAD requests from banned IPs with 429; short-circuit avoids DB query on GET/HEAD.
+  before_action :reject_banned_ip do
+    return text("", status: 429, content_type: "text/html") if !request.get? && !request.head? && Ban.banned?(request.remote_ip)
+    "continue"
+  end
+end

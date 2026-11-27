@@ -1,0 +1,11 @@
+{
+  "vscode-lspconfig.serverConfigurations": [
+    {
+      "name": "axum_dsl",
+      "document_selector": [
+        { "language": "ruby", "pattern": "**/*.rb" }
+      ],
+      "command": ["/Users/rajandavis/.asdf/shims/axum_dsl", "lsp"]
+    }
+  ]
+}

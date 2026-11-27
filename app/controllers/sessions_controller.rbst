@@ -1,0 +1,59 @@
+controller do
+
+  layout_locals do
+    signed_in = false
+    user_id = ""
+    user_name = ""
+  end
+
+
+  def new
+    return redirect_to("/first_run") if user_count == 0 # SessionsController#ensure_user_exists
+    acct = account_page
+    return render plain: "no account", status: :internal_server_error if acct.nil?
+    has_admin = acct.admin_email != ""
+    email = params[:email_address] || ""
+    render :session_new, from: acct, locals: { body_class: account_logo_class, panel_class: "panel ", account_name: acct.name, session_url: "#{request_base_url}/session", has_admin: has_admin, version: setting(:app_version), email_value: email, email_filled: email != "" }
+  end
+
+  def create
+    # Runs after ban filter so banned requests return 429 without consuming rate-limit budget.
+    over = setting(:rate_limit) > 0 && rate_limited?("sessions", to: 10, within: 180)
+    user = authenticate_user_by(email_address: params[:email_address], password: params[:password])
+    acct = account_page
+    return render plain: "no account", status: :internal_server_error if acct.nil?
+    has_admin = acct.admin_email != ""
+    return render(:session_new, status: 429, from: acct, locals: { body_class: account_logo_class, panel_class: "panel shake", account_name: acct.name, session_url: "#{request_base_url}/session", has_admin: has_admin, version: setting(:app_version), flash: flash_now(alert: "Too many requests or unauthorized."), email_value: "", email_filled: false }) if over
+    return render(:session_new, status: 401, from: acct, locals: { body_class: account_logo_class, panel_class: "panel shake", account_name: acct.name, session_url: "#{request_base_url}/session", has_admin: has_admin, version: setting(:app_version), flash: flash_now(alert: "Too many requests or unauthorized."), email_value: "", email_filled: false }) if user.nil?
+    token = random_token
+    started = start_session(token: token, user_id: user.id, ip: request_ip, agent: user_agent)
+    return render plain: "the session was not started", status: :internal_server_error if started != 1
+    set_cookie :session_token, token, http_only: true, same_site: :lax, permanent: true
+    redirect_to("/")
+  end
+
+  params :Logout do
+    field :push_subscription_endpoint, :string, in: :form, optional: true
+  end
+
+  def destroy
+    token = cookie(:session_token)
+    return redirect_to("/session/new") if token.nil?
+    endpoint = params[:push_subscription_endpoint]
+    delete_push_subscription_by_endpoint(endpoint: endpoint || "", user_id: current_user.id) unless endpoint.nil?
+    end_session(token: token)
+    close_remote_connections(current_user.id)
+    delete_cookie :session_token
+    redirect_to("/")
+  end
+
+  def root
+    saved = cookie(:last_room, signed: false).to_s
+    visited = room_for_user(id: saved.to_i, user_id: current_user.id)
+    fallback = first_room_id(user_id: current_user.id) || 0
+    room_id = visited.nil? ? fallback : visited.id
+    return redirect_to("/rooms/#{room_id}") if room_id != 0
+    flash = take_flash
+    render(:welcome, locals: { signed_in: true, user_id: current_user.id.to_s, user_name: current_user.name, flash: flash, logo_version: account_logo_version || "" })
+  end
+end

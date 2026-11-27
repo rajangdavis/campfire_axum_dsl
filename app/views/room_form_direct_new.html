@@ -1,0 +1,36 @@
+<turbo-frame id="direct_rooms_control" target="_top">
+  <div class="directs directs--new flex flex-column gap">
+    {% form_with url: "/rooms/directs", accept_charset: "UTF-8", class: "flex gap flex-item-grow", data: { action: "keydown.esc->form#cancel", controller: "form" }, method: "post" %}
+      {% link_to "/users/me/sidebar", class: "btn flex-item-no-shrink", data: { form_target: "cancel", turbo_frame: "user_sidebar" } %}
+        {{ image_tag "arrow-left.svg", aria: { hidden: "true" } }}
+        <span class="for-screen-reader">Cancel changes</span>
+      {% endlink_to %}
+
+      <section class="autocomplete__container unpad input input--actor">
+        <div class="autocomplete__input input flex flex-wrap position-relative flex-item-grow" data-autocomplete-url-value="/autocompletable/users" data-controller="autocomplete">
+          <select data-autocomplete-target="select" data-template-id="autocompletable-user" hidden multiple="true" name="user_ids[]" required></select>
+
+          <template id="autocompletable-user">
+            <div class="autocomplete__pill max-width" data-value="" tabindex="0">
+              <img class="avatar flex-item-no-shrink" data-content="avatar" src="">
+              <span class="autocomplete-field__selected-value-text overflow-ellipsis flex-item-grow" data-content="label"></span>
+              <button class="btn btn--plain txt-small translucent flex-item-no-shrink" data-action="autocomplete#remove:prevent" data-value="" tabindex="-1" type="button">
+                {{ image_tag "remove-circle.svg", aria: { hidden: "true" }, class: "colorize--black" }}
+                <span class="for-screen-reader">Remove <span data-content="screenReaderLabel"></span></span>
+              </button>
+            </div>
+          </template>
+
+          <input autocomplete="off" autocorrect="off" class="autocomplete__input input flex flex-wrap position-relative" data-1p-ignore="true" data-action="input->autocomplete#search keydown->autocomplete#didPressKey" data-autocomplete-target="input" id="rooms_direct_user_ids_input" name="rooms_direct[user_ids_input]" type="text">
+        </div>
+      </section>
+
+      <button class="btn btn--reversed flex-item-no-shrink" name="button" type="submit">
+        {{ image_tag "check.svg", aria: { hidden: "true" } }}
+        <span class="for-screen-reader">Start Ping</span>
+      </button>
+    {% endform_with %}
+
+    <span class="txt-small translucent pad-inline-half center">Type names to ping someone…</span>
+  </div>
+</turbo-frame>

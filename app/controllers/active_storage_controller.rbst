@@ -1,0 +1,97 @@
+controller do
+  # Active Storage engine controllers (no session/allow_browser filters; blobs are gated by signed IDs/keys).
+
+  params :RepresentationPath do
+    field :signed_blob_id, :string, in: :path
+    field :variation_key, :string, in: :path
+    field :filename, :string, in: :path
+  end
+
+  params :BlobPath do
+    field :signed_blob_id, :string, in: :path
+    field :filename, :string, in: :path
+  end
+
+  params :DiskPath do
+    field :encoded_key, :string, in: :path
+    field :filename, :string, in: :path
+  end
+
+  def blob_redirect
+    blob_id = active_storage_verified_id(params[:signed_blob_id], secret: :secret_key)
+    return render plain: "", status: :not_found if blob_id.nil?
+    blob = blob_file(id: blob_id)
+    return render plain: "", status: :not_found if blob.nil?
+    path = active_storage_disk_path(blob.key, blob.filename, blob.content_type || "application/octet-stream", secret: :secret_key)
+    headers "Location" => "#{request_base_url}#{path}", "Cache-Control" => "max-age=300, private",
+            "Content-Type" => "text/html; charset=utf-8", "X-Rack-Defaults" => "engine, write_session"
+    render plain: "", status: :found
+  end
+
+  def representation_redirect
+    blob_id = active_storage_verified_id(params[:signed_blob_id], secret: :secret_key)
+    return render plain: "", status: :not_found if blob_id.nil?
+    # Fall back to the original blob when no variant exists so pages don't render a broken 0x0 <img>.
+    record_poster_marker(id: blob_id)
+    record_poster_blob(id: blob_id)
+    record_poster_attachment(id: blob_id)
+    image = blob_representation(id: blob_id)
+    blob = blob_file(id: blob_id)
+    return render plain: "", status: :not_found if blob.nil?
+    path = active_storage_disk_path(image&.key || blob.key, image&.filename || blob.filename, image&.content_type || (blob.content_type || "application/octet-stream"), secret: :secret_key)
+    headers "Location" => "#{request_base_url}#{path}", "Cache-Control" => "max-age=300, private",
+            "Content-Type" => "text/html; charset=utf-8", "X-Rack-Defaults" => "engine, write_session"
+    render plain: "", status: :found
+  end
+
+  def disk
+    key = active_storage_verified_key(params[:encoded_key], secret: :secret_key)
+    return render plain: "", status: :not_found if key.nil?
+    blob = disk_blob(key: key)
+    return render plain: "", status: :not_found if blob.nil?
+    storage = setting(:storage)
+    path = "#{storage}/#{key[0, 2].to_s}/#{key[2, 2].to_s}/#{key}"
+    headers "Content-Type" => blob.content_type, "Content-Disposition" => inline_disposition(blob.filename),
+            "Cache-Control" => "max-age=3600, public", "Last-Modified" => blob.last_modified, "X-Rack-Defaults" => "engine"
+    send_file(path, content_type: "application/octet-stream")
+  end
+
+  params :DirectUploadBlob do
+    field :filename, :string
+    field :byte_size, :i64
+    field :checksum, :string
+    field :content_type, :string, optional: true
+  end
+
+  params :DirectUpload do
+    # Rails' `params.expect(blob: [...])`; `blob` is a DSL word, so the body reads it as params[:blob].
+    field :blob, :DirectUploadBlob, in: :body
+  end
+
+  def direct_upload
+    return head(401) if session_for_cookie(token: cookie(:session_token).to_s).nil?
+    content_type = params[:blob].content_type || ""
+    key = active_storage_key
+    row = create_direct_upload_blob(key: key, filename: params[:blob].filename, content_type: content_type, byte_size: params[:blob].byte_size, checksum: params[:blob].checksum) || raise("the blob was not written")
+    url = "#{request_base_url}#{active_storage_direct_upload_url(key, content_type, params[:blob].byte_size, params[:blob].checksum, secret: :secret_key)}"
+    body = json_object("id" => row.id, "key" => key, "filename" => params[:blob].filename, "content_type" => content_type,
+                       "metadata" => json_object(), "service_name" => "local", "byte_size" => params[:blob].byte_size,
+                       "checksum" => params[:blob].checksum, "created_at" => row.created_at,
+                       "signed_id" => active_storage_blob_id(row.id, secret: :secret_key),
+                       "direct_upload" => json_object("url" => url, "headers" => json_object("Content-Type" => content_type)))
+    text(body, content_type: "application/json; charset=utf-8")
+  end
+
+  params :DiskUpload do
+    field :encoded_token, :string, in: :path
+  end
+
+  def disk_upload
+    return head(401) if session_for_cookie(token: cookie(:session_token).to_s).nil?
+    status = active_storage_disk_upload(params[:encoded_token], setting(:storage), secret: :secret_key)
+    return head(204) if status == 204
+    return head(404) if status == 404
+    return head(422) if status == 422
+    head(500)
+  end
+end

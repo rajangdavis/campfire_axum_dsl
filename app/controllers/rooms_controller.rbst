@@ -1,0 +1,149 @@
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+    logo_version = current_flags.logo_version
+    account_css = current_flags.custom_styles
+  end
+
+  page_locals do
+    base_url = request_base_url
+    pwa_browser = pwa_browser(user_agent)
+    pwa_os = pwa_os(user_agent)
+    pwa_sc_ios = pwa_flag(user_agent, "sc_ios")
+    pwa_ff_android = pwa_flag(user_agent, "ff_android")
+    pwa_edge_desktop = pwa_flag(user_agent, "edge_desktop")
+    pwa_ff_desktop = pwa_flag(user_agent, "ff_desktop")
+    pwa_chrome_desktop = pwa_flag(user_agent, "chrome_desktop")
+    pwa_chrome_android = pwa_flag(user_agent, "chrome_android")
+    pwa_safari_desktop = pwa_flag(user_agent, "safari_desktop")
+    pwa_ffchrome_desktop = pwa_flag(user_agent, "ffchrome_desktop")
+    pwa_windows = pwa_flag(user_agent, "windows")
+    pwa_install_hidden = pwa_flag(user_agent, "install_hidden")
+    pwa_edge = pwa_flag(user_agent, "edge")
+  end
+
+  rescue_from(ActiveRecord::RecordNotFound) { redirect_to("/", alert: :room_not_found) }
+
+  before_action :set_room, only: [:show], provides: :room
+
+  def set_room
+    room_page!(id: params[:id], user_id: current_user.id)
+  end
+
+  # Plain (non-HttpOnly) last_room cookie and strong ETag from newest message id match Rails.
+  def show
+    flash = take_flash
+    messages = last_page(room_id: room.id)
+    newest = messages.last
+    newest_id = newest.nil? ? 0 : newest.id
+    etag("\"room-#{newest_id}\"")
+    render_room(room, messages, flash)
+  end
+
+  def show_at
+    message_id = params[:message_id]
+    page = room_page(id: params[:id], user_id: current_user.id)
+    return redirect_to("/") if page.nil?
+    around = messages_around(room_id: page.id, around: message_id)
+    messages = around.empty? ? last_page(room_id: page.id) : around
+    render_room(page, messages, no_flash)
+  end
+
+  def render_room(page, messages, flash)
+    flags = current_flags
+    set_cookie :last_room, page.id.to_s, signed: false, http_only: false
+    body_class = "sidebar#{flags.admin == 1 ? " admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}"
+    direct = page.kind == "direct"
+    room_class = page.kind == "open" ? "Rooms::Open" : (page.kind == "closed" ? "Rooms::Closed" : "Rooms::Direct")
+    stream_name = turbo_signed_stream_name(global_id_param(room_class, page.id, app: "campfire"), :messages, secret: :secret_key)
+    invitation = page.is_original == 1 && !page.paged
+    join_url = invitation ? "#{request_base_url}/join/#{account_join_code || ""}" : ""
+    qr_id = invitation ? urlsafe_base64(join_url) : ""
+    render :room_show, locals: { noun: direct ? "Ping" : "room", kind: page.kind, plural: "#{page.kind}s", has_logo: flags.logo == 1, updated_ms: page.updated_ms.to_s, user_title: flags.title, user_version: flags.version, can_administer: flags.admin == 1, title: page.label, room_id: page.id, room_name: page.name, flash: flash }
+  end
+
+  def messages_page
+    room = room_for_user(id: params[:id], user_id: current_user.id)
+    return redirect_to("/") if room.nil?
+    before = params[:before]
+    after = params[:after]
+    older = before.nil? ? last_page(room_id: room.id) : messages_before(room_id: room.id, before: before)
+    page = after.nil? ? older : messages_after(room_id: room.id, after: after)
+    return head :no_content if page.empty?
+    render :messages_page, layout: false, locals: { messages: page, base_url: request_base_url }
+  end
+
+  def post_message
+    attachment = params[:attachment]
+    body_param = params[:body]
+    return render plain: "", status: :unprocessable_entity if body_param.nil? && attachment.nil?
+    room = room_class_for_user(id: params[:id], user_id: current_user.id)
+    # Missing room renders room_not_found (200, full layout even for Turbo-Frame requests).
+    return render(:room_not_found, frame_layout: false, locals: { body_class: current_flags.admin == 1 ? "admin" : "" }) if room.nil?
+    client_message_id = params[:client_message_id] || ""
+    body = body_param || ""
+    body_text = plain_text(body)
+    indexed = body_text.strip.empty? ? (attachment&.filename || "") : body_text
+    fetched = if attachment.nil? && !body.include?("<action-text-attachment")
+      create_text_message_row(room.id, current_user.id, current_user.name, current_user.title, current_user.avatar_version, room.label, client_message_id, body, indexed)
+    else
+      message_id = create_room_message(room.id, current_user.id, client_message_id, body, indexed, attachment)
+      attachment.nil? ? new_message_row(id: message_id) : message_row(id: message_id)
+    end
+    message = fetched || raise("the new message was not read back")
+    kind = room.is_a?(Rooms::Open) ? "open" : (room.is_a?(Rooms::Closed) ? "closed" : "direct")
+    # Broadcast copy-links use protocol+host without port (matching SetCurrentRequest's default_url_options).
+    broadcast_create(room, message, request_base_url) # models/message.axum.rb
+    push_title = kind == "direct" ? message.creator_name : message.room_label
+    push_body = kind == "direct" ? indexed : "#{message.creator_name}: #{indexed}"
+    stored_body = body
+    room_name = kind == "direct" ? nil : message.room_label # Rails' message.room.name: nil for a ping
+    needs_push = setting(:vapid_public_key) != "" && setting(:vapid_private_key) != ""
+    if needs_push || kind == "direct" || stored_body.include?("<action-text-attachment")
+    later do
+      if needs_push
+        push_targets(room_id: room.id, creator_id: current_user.id, body: stored_body).each do |target|
+          refused = web_push(target.endpoint, target.p256dh, target.auth,
+                             json_object("title" => push_title, "options" => json_object("body" => push_body, "icon" => "/account/logo", "data" => json_object("path" => "/rooms/#{room.id}", "badge" => target.badge))),
+                             setting(:vapid_public_key), setting(:vapid_private_key), "mailto:support@37signals.com")
+          if refused == 1
+            delete_push_subscription_by_id(id: target.id)
+          end
+        end
+      end
+      # Webhook replies broadcast with Rails' default renderer host (http://example.org).
+      if kind == "direct" || stored_body.include?("<action-text-attachment")
+      webhook_bots(room_id: room.id, creator_id: current_user.id, body: stored_body, direct: kind == "direct" ? 1 : 0).each do |bot|
+        plain = Rust.Str(indexed).replace("@#{bot.name}", "").to_s.strip # without_recipient_mentions
+        reply = webhook_post(bot.url, json_object("user" => json_object("id" => current_user.id, "name" => current_user.name),
+                                                  "room" => json_object("id" => room.id, "name" => room_name, "path" => "/rooms/#{room.id}/#{bot.bot_key}/messages"),
+                                                  "message" => json_object("id" => message.id, "body" => json_object("html" => stored_body, "plain" => plain), "path" => "/rooms/#{room.id}/@#{message.id}")))
+        has_reply = !reply.nil?
+        reply_text = action_text_html(reply || "") # receive_text_reply_to's body, as Action Text stores it
+        reply_plain = plain_text(reply_text)
+        reply_uuid = random_uuid
+        if has_reply
+          reply_id = create_text_message(room.id, bot.id, reply_uuid, reply_text, reply_plain)
+          posted = message_row(id: reply_id) || raise("the webhook reply was not read back")
+          broadcast_create(room, posted, "http://example.org") # models/message.axum.rb
+          if needs_push
+            push_targets(room_id: room.id, creator_id: bot.id, body: reply_text).each do |target|
+              refused_reply = web_push(target.endpoint, target.p256dh, target.auth,
+                                       json_object("title" => kind == "direct" ? posted.creator_name : posted.room_label, "options" => json_object("body" => kind == "direct" ? reply_plain : "#{posted.creator_name}: #{reply_plain}", "icon" => "/account/logo", "data" => json_object("path" => "/rooms/#{room.id}", "badge" => target.badge))),
+                                       setting(:vapid_public_key), setting(:vapid_private_key), "mailto:support@37signals.com")
+              if refused_reply == 1
+                delete_push_subscription_by_id(id: target.id)
+              end
+            end
+          end
+        end
+      end
+      end
+    end
+    end
+    render :message_stream, layout: false, content_type: "text/vnd.turbo-stream.html; charset=utf-8", from: message, locals: { kind: kind, base_url: request_base_url, message_id: message.id, body: message.body }
+  end
+end

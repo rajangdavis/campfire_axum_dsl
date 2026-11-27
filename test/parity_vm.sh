@@ -7,7 +7,7 @@
 #
 #   pvm-up              create the VM if it is missing, else start it; a fresh VM is provisioned in the background
 #                       (Docker, the harness, the Rails reference image and the seed): follow it with pvm-status
-#   pvm-sync            copy axum_dsl and campfire_axum_dsl over, rebuild our image and the candidate layer
+#   pvm-sync            copy axum_dsl, campfire_axum_dsl, r2r-core and r2r-laws over, rebuild our image and the candidate layer
 #   pvm-run [GLOBS] [lean|full|desktop-light] [WORKERS]
 #                       start the comparison in the background; GLOBS are the harness's comma-separated state-id
 #                       globs (* stops at /, ** does not), default all. `desktop-light` (the default) is the initial
@@ -88,13 +88,13 @@ pvm-sync() {
   _pvm_ready || { echo "pvm: $PARITY_VM is not provisioned yet; run pvm-up and wait for pvm-status to say ready"; return 1; }
   local tarball; tarball=$(mktemp "${TMPDIR:-/tmp}/parity-sync.XXXXXX")
   COPYFILE_DISABLE=1 tar -C "$CAMPFIRE_PROJECTS" --exclude='*/target' --exclude='campfire_axum_dsl/test/parity-seed' \
-    --exclude='campfire_axum_dsl/test/parity-out' -czf "$tarball" axum_dsl campfire_axum_dsl &&
+    --exclude='campfire_axum_dsl/test/parity-out' -czf "$tarball" axum_dsl campfire_axum_dsl r2r-core r2r-laws &&
     _pvm_gc compute scp "$tarball" "ubuntu@$PARITY_VM:sync.tgz" --zone "$PARITY_ZONE" >/dev/null
   local rc=$?
   rm -f "$tarball"
   [ $rc = 0 ] || return $rc
   # The image build's output goes to a log; on failure its tail is shown.
-  _pvm_ssh 'set -e; cd ~/bench && rm -rf axum_dsl campfire_axum_dsl && tar -xzf ~/sync.tgz 2>/dev/null
+  _pvm_ssh 'set -e; cd ~/bench && rm -rf axum_dsl campfire_axum_dsl r2r-core r2r-laws && tar -xzf ~/sync.tgz 2>/dev/null
     cd once-campfire-rust
     sg docker -c "make -C ../campfire_axum_dsl image" >~/image.log 2>&1 || { tail -n 40 ~/image.log; exit 1; }
     sg docker -c "docker build -q -t campfire-candidate-axum --build-arg BASE_IMAGE=once-campfire-axum-dsl:app parity/docker/candidate"' &&

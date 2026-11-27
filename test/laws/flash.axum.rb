@@ -1,6 +1,6 @@
-# Laws over the flash (campfire.axum.rb's `flash` declaration) and current_user: Rails' redirect_to ..., alert:/notice:
+# Laws over the flash (config/application.rbst's `flash` declaration) and current_user: Rails' redirect_to ..., alert:/notice:
 # and the page it lands on, as the session cookie's states. A token is `tok`; while a message waits it is `tok.<key>`.
-#   tok --redirect(alert:/notice:)--> tok.<key> --take_flash (a room page, an account page, the welcome page)--> tok
+#   tok --redirect_to(alert:/notice:)--> tok.<key> --take_flash (a room page, an account page, the welcome page)--> tok
 #   tok.<key> --any route that does not read the flash (/ on its way to a room)--> tok.<key>
 fragment do
   # A room the member is not in: RoomsController#set_room's redirect to / with the alert, written on the token.

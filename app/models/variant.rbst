@@ -1,0 +1,82 @@
+model do
+  # Active Storage variation digests (SHA1 of Rails' Marshal.dump of each transformation):
+  #   Account :large  resize_to_limit [512, 512], png     ksXvpLsa7BuCVyHOwmQOKedbIbM=
+  #   Account :small  resize_to_limit [192, 192], png     EXATZfM7OVVC86CDh85TOsa8ZSw=
+  #   User :square    resize_to_limit [512, 512], webp    6gwfjNKv9eUy9jNUtEZvQFLU0hQ=
+  #   Message :thumb  resize_to_limit [1200, 800], the blob's default variant format: png aFrmZ9PxOH5XKtnRmopvClCmS1g=,
+  #                   jpg IBhrLAIapu+NCId+2Kz6EqUWRKY=, gif QhvxvYWo0o2axWU0l3EW8VQDYbM=, webp u0TSbUypNLiezYYkiqbZ8jAyVv0=,
+  #                   and png for the other variable types (tiff, avif, heic, heif) E5GdheK2KKwpmZTUH1L2aXvHokU=
+  #                   (`default_to(format: :png)`, a symbol, where a web image's format is a string).
+
+  helper :variable_content_type, args: [:string], returns: :bool do |content_type|
+    ["image/png", "image/gif", "image/jpeg", "image/tiff", "image/webp", "image/avif", "image/heic", "image/heif"].include?(content_type)
+  end
+
+  record :ThumbVariation do
+    field :format, :string
+    field :digest, :string
+  end
+
+  query :thumb_variation, args: { content_type: :string }, returns: :ThumbVariation?, sql: <<~SQL
+    SELECT CASE :content_type WHEN 'image/png' THEN 'png' WHEN 'image/jpeg' THEN 'jpg' WHEN 'image/gif' THEN 'gif'
+                              WHEN 'image/webp' THEN 'webp' ELSE 'png' END AS format,
+           CASE :content_type WHEN 'image/png' THEN 'aFrmZ9PxOH5XKtnRmopvClCmS1g=' WHEN 'image/jpeg' THEN 'IBhrLAIapu+NCId+2Kz6EqUWRKY='
+                              WHEN 'image/gif' THEN 'QhvxvYWo0o2axWU0l3EW8VQDYbM=' WHEN 'image/webp' THEN 'u0TSbUypNLiezYYkiqbZ8jAyVv0='
+                              ELSE 'E5GdheK2KKwpmZTUH1L2aXvHokU=' END AS digest
+  SQL
+
+  helper :variant_filename, args: [:string, :string], returns: :string do |filename, format|
+    parts = filename.reverse.partition(".")
+    base = (parts[2] || "").reverse
+    "#{base.delete(".") == "" ? filename : base}.#{format}"
+  end
+
+  query :processed_variant_key, args: { blob_key: :string, digest: :string }, returns: :string?, sql: <<~SQL
+    SELECT variant_blobs.key
+    FROM active_storage_blobs AS sources
+    JOIN active_storage_variant_records AS variants ON variants.blob_id = sources.id AND variants.variation_digest = :digest
+    JOIN active_storage_attachments AS images
+      ON images.record_type = 'ActiveStorage::VariantRecord' AND images.record_id = variants.id AND images.name = 'image'
+    JOIN active_storage_blobs AS variant_blobs ON variant_blobs.id = images.blob_id
+    WHERE sources.key = :blob_key
+    ORDER BY variants.id DESC LIMIT 1
+  SQL
+
+
+  execute :attach_variant_image, args: { blob_key: :string, digest: :string, variant_key: :string }, sql: <<~SQL
+    INSERT INTO active_storage_attachments (name, record_type, record_id, blob_id, created_at)
+    SELECT 'image', 'ActiveStorage::VariantRecord', variants.id, variant_blobs.id, strftime('%Y-%m-%d %H:%M:%f', 'now')
+    FROM active_storage_blobs AS sources
+    JOIN active_storage_variant_records AS variants ON variants.blob_id = sources.id AND variants.variation_digest = :digest
+    JOIN active_storage_blobs AS variant_blobs ON variant_blobs.key = :variant_key
+    WHERE sources.key = :blob_key
+    ORDER BY variants.id DESC LIMIT 1
+  SQL
+
+  def processed_variant(source_key, source_type, filename, digest, format, limit)
+    variable = source_key != "" && variable_content_type(source_type)
+    storage = setting(:storage)
+    existing = variable ? processed_variant_key(blob_key: source_key, digest: digest) : nil
+    if variable && existing.nil?
+      variant = image_variant("#{storage}/#{source_key[0, 2].to_s}/#{source_key[2, 2].to_s}/#{source_key}", variant_filename(filename, format), limit, limit)
+      variant_name = variant&.filename || ""
+      variant_type = variant&.content_type || ""
+      variant_metadata = variant&.metadata || ""
+      variant_size = variant&.size || 0
+      variant_checksum = variant&.checksum || ""
+      variant_key = if variant.nil?
+        ""
+      else
+        variant.store(storage)
+      end
+      if variant_key != ""
+        transaction do
+          create_variant_record(blob_key: source_key, digest: digest)
+          insert_blob(key: variant_key, filename: variant_name, content_type: variant_type, metadata: variant_metadata, byte_size: variant_size, checksum: variant_checksum)
+          attach_variant_image(blob_key: source_key, digest: digest, variant_key: variant_key)
+        end
+      end
+    end
+    variable ? (processed_variant_key(blob_key: source_key, digest: digest) || "") : ""
+  end
+end

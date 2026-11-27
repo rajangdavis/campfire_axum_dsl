@@ -1,5 +1,5 @@
 #!/bin/sh
-# End to end for the Campfire C1 service the DSL generates from campfire.axum.rb, on a temp database that
+# End to end for the Campfire C1 service the DSL generates from config/application.rbst, on a temp database that
 # db/migrate/001_schema.sql and test/seed.sql build with the sqlite3 command-line tool. It checks what the
 # once-campfire-verification contracts (bench/contracts.rb) check: login (302 and a signed cookie), the redirect
 # to /session/new without one, the room page's newest 40 message ids and its ETag (304 for its own tag, 200 for
@@ -13,7 +13,7 @@
 # contracts.rb does, not written down. Needs curl and sqlite3, plus ruby, sha256sum or shasum for the asset digest;
 # the avatar check also needs ffprobe; the Action Cable check needs node. exit zero only when every check passed.
 # usage: sh test/e2e_campfire.sh [CRATE_DIR]      (default /tmp/campfire_axum_dsl-out)
-# Build the crate first:  ruby ../axum_dsl/exe/axum_dsl build campfire.axum.rb -o /tmp/campfire_axum_dsl-out
+# Build the crate first:  ruby ../axum_dsl/exe/axum_dsl build config/application.rbst -o /tmp/campfire_axum_dsl-out
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,8 +21,8 @@ root=$(cd "$here/.." && pwd)
 dir=${1:-/tmp/campfire_axum_dsl-out}
 dir=$(cd "$dir" 2>/dev/null && pwd) || { echo "FAIL: crate directory ${1:-/tmp/campfire_axum_dsl-out} does not exist; build it first"; exit 1; }
 host=127.0.0.1
-port=8099        # campfire.axum.rb: `set :port, 8099`
-name=campfire    # campfire.axum.rb: `server "campfire"` names the crate, so names this binary
+port=8099        # config/application.rbst: `set :port, 8099`
+name=campfire    # config/application.rbst: `server "campfire"` names the crate, so names this binary
 base="http://$host:$port"
 key=0123456789abcdef0123456789abcdef0123456789
 password="campfire-test-pw"    # the password test/seed.sql hashes
@@ -117,7 +117,8 @@ pid=
 cleanup() {
 	if [ -n "${pid:-}" ]; then
 		kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
+		for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+		if kill -0 "$pid" 2>/dev/null; then kill -KILL "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true; fi
 		pid=
 	fi
 	rm -rf "$work"
@@ -136,9 +137,36 @@ req() {
 	status=$(curl -sS --max-time 10 -X "$method" -D "$hdr" -o "$body" -w '%{http_code}' "$@" "$base$path" 2>"$err") || status=000
 }
 
+# A server a previous e2e left behind (its run was killed before the EXIT trap could stop the server) holds the port for good.
+# Runs of one project are queued one at a time, so a campfire binary of this very crate on the port belongs to no live run: it is
+# stopped here. Anything else on the port is not ours to touch (the check below fails as it always did).
+stale_listener_pid() {
+	hexport=$(printf '%04X' "$port")
+	inode=$(awk -v p=":$hexport\$" '$4 == "0A" && $2 ~ p { print $10; exit }' /proc/net/tcp /proc/net/tcp6 2>/dev/null)
+	[ -n "$inode" ] || return 1
+	want=$(readlink -f "$bin")
+	for fd in /proc/[0-9]*/fd/*; do
+		[ "$(readlink "$fd" 2>/dev/null)" = "socket:[$inode]" ] || continue
+		p=${fd#/proc/}
+		p=${p%%/*}
+		exe=$(readlink "/proc/$p/exe" 2>/dev/null) || continue
+		[ "${exe% (deleted)}" = "$want" ] || continue
+		echo "$p"
+		return 0
+	done
+	return 1
+}
+if listening; then
+	if stale=$(stale_listener_pid); then
+		kill -TERM "$stale" 2>/dev/null || true
+		for _ in 1 2 3 4 5 6 7 8 9 10; do listening || break; sleep 0.5; done
+		if listening; then kill -KILL "$stale" 2>/dev/null || true; sleep 1; fi
+		echo "e2e: killed a stale campfire server (pid $stale) left on $port"
+	fi
+fi
 if listening; then
 	echo "FAIL: something is already listening on $host:$port, so the service under test cannot bind it."
-	echo "      campfire.axum.rb fixes the port with \`set :port, 8099\`, and this test has no other."
+	echo "      config/application.rbst fixes the port with \`set :port, 8099\`, and this test has no other."
 	exit 1
 fi
 
@@ -279,8 +307,12 @@ transfer_token() {
 	' "$key" "$1" "${2:-14400}"
 }
 
-DATABASE_PATH="$db" SECRET_KEY_BASE="$key" ACTIVE_STORAGE_PATH="$storage" GIT_REVISION=parity setsid sh -c "cd '$dir' && exec '$bin'" >>"$log" 2>&1 &
-pid=$!
+# The server leads a process group of its own (setsid), and its own pid is written to a file by the shell that execs it: `$!` would be the
+# setsid wrapper, which forks and exits when the caller already leads a group, so the cleanup trap would signal a dead pid and the
+# server would outlive the script.
+DATABASE_PATH="$db" SECRET_KEY_BASE="$key" ACTIVE_STORAGE_PATH="$storage" GIT_REVISION=parity setsid sh -c "echo \$\$ > '$work/server.pid'; cd '$dir' && exec '$bin'" >>"$log" 2>&1 &
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$work/server.pid" ] && break; sleep 0.25; done
+pid=$(cat "$work/server.pid" 2>/dev/null) || pid=$!
 i=0
 until listening; do
 	i=$((i + 1))
@@ -583,6 +615,24 @@ if [ "$(ids "SELECT COUNT(*) FROM active_storage_attachments WHERE record_type =
 	if sed -n 's/^[Cc]ontent-[Tt]ransfer-[Ee]ncoding: *binary.*/binary/p' "$hdr" | grep -q binary; then ok "the stock icon is Content-Transfer-Encoding: binary"; else bad "the stock icon lacks Content-Transfer-Encoding: binary"; fi
 	if sed -n 's/^[Ee][Tt]ag: .*/etag/p' "$hdr" | grep -q etag; then ok "the stock icon has an ETag"; else bad "the stock icon has no ETag"; fi
 fi
+
+# --- Rails sends the service worker as the view file, ending in its newline (app/views/pwa/service_worker.js) ---
+req GET /service-worker.js
+status_is "GET /service-worker.js" 200
+if [ "$(tail -c 1 "$body" | od -An -tx1 | tr -d " ")" = "0a" ]; then ok "the service worker body ends with a newline"; else bad "the service worker body does not end with a newline"; fi
+if cmp -s "$body" "$root/app/views/pwa/service-worker.js"; then ok "the service worker body is the view file byte for byte"; else bad "the service worker body differs from app/views/pwa/service-worker.js"; fi
+
+# --- a blocked browser asking for the logo (Accounts::LogosController includes ActiveStorage::Streaming, an
+# ActionController::Live: Rails sends `cache-control: no-cache`, no ETag and no default security headers, even for the
+# incompatible-browser page the allow_browser filter renders) ---
+# A fresh ?v=: ?v=1 above was answered with a normal browser, and use_layer :front (Thruster) serves that public cached answer
+# before the filter runs, for any User-Agent. Rails answers the first blocked request, as this does.
+req GET "/account/logo?v=blocked" -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/114.0"
+status_is "GET /account/logo with a blocked browser" 200
+has_text "the blocked browser gets the incompatible-browser page, so the gate fired" "Unsupported browser"
+if [ "$(header_value cache-control)" = "no-cache" ]; then ok "the blocked-browser logo answer is cache-control: no-cache"; else bad "the blocked-browser logo answer has cache-control [$(header_value cache-control)], wanted no-cache"; fi
+if [ -z "$(header_value etag)" ]; then ok "the blocked-browser logo answer has no ETag"; else bad "the blocked-browser logo answer has ETag [$(header_value etag)]"; fi
+if [ -z "$(header_value x-frame-options)" ]; then ok "the blocked-browser logo answer has no default security headers"; else bad "the blocked-browser logo answer carries x-frame-options"; fi
 
 # --- the earlier-messages page -----------------------------------------------------------------------------
 sqlite3 "$db" "UPDATE memberships SET unread_at = '2026-01-01 00:00:00' WHERE room_id = 1 AND user_id = (SELECT id FROM users WHERE email_address = '$email')"
@@ -897,7 +947,7 @@ redirects "POST /searches" "/searches?q=e2e+launch+"
 if [ "$(ids "SELECT COUNT(*) FROM searches WHERE query = 'e2e launch ' AND user_id = (SELECT id FROM users WHERE email_address = '$email')")" = "1" ]; then ok "the search is recorded with punctuation as spaces"; else bad "the search was not recorded"; fi
 
 # --- Action Cable -----------------------------------------------------------------------------------------
-# The endpoint and its six channels from campfire.axum.rb. test/cable_check.mjs speaks actioncable-v1-json over
+# The endpoint and its six channels from config/application.rbst. test/cable_check.mjs speaks actioncable-v1-json over
 # a real WebSocket against this same seeded, running service, with the session this script signed in with;
 # test/cable_broadcast_check.mjs then checks the frames the routes and channels broadcast.
 mine="room_id = 1 AND user_id = (SELECT id FROM users WHERE email_address = '$email')"
@@ -1186,6 +1236,16 @@ if grep -qi '^set-cookie: *session_token=' "$hdr"; then bad "a taken-e-mail join
 req GET "/session/new?email_address=nora%40example.com"
 status_is "GET /session/new with a prefilled address" 200
 has_text "the sign-in form carries the address back" 'value="nora@example.com"'
+
+# --- four joins racing for one new address: the unique index lets one in, the rescue answers the rest (302, never a 500) --
+racers=""
+for n in 1 2 3 4; do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$base/join/abcd-1234" -H "Sec-Fetch-Site: same-origin" -F "user[name]=Racer $n" -F "user[email_address]=racer@example.com" -F "user[password]=secret123456" -F "user[avatar]=" > "$work/race$n.code" &
+  racers="$racers $!"
+done
+for racer in $racers; do wait "$racer"; done # not a bare `wait` (the server is a background child too), and not `pid`, which is the server's for the cleanup trap
+[ "$(cat "$work"/race?.code | grep -vc '^302$')" = "0" ] && ok "four joins racing for one address all answer 302" || bad "racing joins answered [$(cat "$work"/race?.code | tr '\n' ' ')]"
+[ "$(ids "SELECT COUNT(*) FROM users WHERE email_address = 'racer@example.com'")" = "1" ] && ok "the racing joins created one user" || bad "the racing joins created $(ids "SELECT COUNT(*) FROM users WHERE email_address = 'racer@example.com'") users"
 
 # --- BlockBannedRequests: a banned address answers 429 to every non-GET/HEAD request ----------------------------------
 sqlite3 "$db" "INSERT INTO bans (user_id, ip_address, created_at, updated_at) VALUES (1, '127.0.0.1', '2025-01-01 08:00:00.000', '2025-01-01 08:00:00.000');"

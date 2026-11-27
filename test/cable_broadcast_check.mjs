@@ -1,4 +1,4 @@
-// The Action Cable broadcasts of Campfire (campfire.axum.rb's `cable "/cable"` plus the routes that broadcast), driven
+// The Action Cable broadcasts of Campfire (config/application.rbst's `cable "/cable"` plus the routes that broadcast), driven
 // over real WebSockets with node alone, against the service test/e2e_campfire.sh already started on its seeded
 // database. David (an administrator) and Jason are both in room 1 (Watercooler, Rooms::Open) and subscribe the way the
 // browser does; David then acts over HTTP, and each frame the other subscriber and David himself receive is compared

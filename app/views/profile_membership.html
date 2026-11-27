@@ -1,0 +1,16 @@
+{% args room_id:, kind:, label:, involvement:, next_involvement:, text:, bell_mentions:, bell_everything:, bell_nothing:, bell_invisible: %}
+<li class="flex align-center gap margin-none min-width membership-item">
+  {% link_to "/rooms/{{ room_id }}", class: "overflow-ellipsis fill-shade txt-primary txt-undecorated" %}
+    <strong>{{ label }}</strong>
+  {% endlink_to %}
+  <hr aria-hidden="true" class="separator">
+
+  <span class="txt-small">
+    <turbo-frame id="involvement_rooms_{{ kind }}_{{ room_id }}">
+      {% button_to "/rooms/{{ room_id }}/involvement?involvement={{ next_involvement }}", method: "put", class: "btn {{ involvement }}", role: "checkbox", tabindex: "0", aria: { checked: "true", labelledby: "involvement_label_rooms_{{ kind }}_{{ room_id }}" } %}
+          {% if bell_mentions %}{{ image_tag "notification-bell-mentions.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}{% if bell_everything %}{{ image_tag "notification-bell-everything.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}{% if bell_nothing %}{{ image_tag "notification-bell-nothing.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}{% if bell_invisible %}{{ image_tag "notification-bell-invisible.svg", aria: { hidden: "true" }, size: 20 }}{% endif %}
+          <span class="for-screen-reader" id="involvement_label_rooms_{{ kind }}_{{ room_id }}">{{ text }}</span>
+      {% endbutton_to %}
+    </turbo-frame>
+  </span>
+</li>

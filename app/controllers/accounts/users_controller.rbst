@@ -1,0 +1,55 @@
+# Accounts::UsersController: the people pages, and an administrator's role change and removal.
+controller do
+  before_action :ensure_can_administer, only: %i[update destroy]
+
+  params :AccountUserPath do
+  end
+
+  params :AccountUserRole do
+    field :roles, list(:string), in: :form, name: "user[role]", default: []
+  end
+
+  params :AccountUsersPage do
+    field :page, :i64, in: :query, default: 1
+  end
+
+  params :AccountUsersFormat do
+    field :page, :i64, in: :query, default: 1
+    field :format, :string, in: :query, optional: true
+  end
+
+  def update
+    active_user_role!(id: params[:id]) # User.active.find: RecordNotFound
+    chosen = params[:roles].last || ""
+    set_user_role(id: params[:id], role: chosen == "administrator" ? :administrator : :member)
+    redirect_to("/account/edit")
+  end
+
+  def destroy
+    active_user_role!(id: params[:id]) # User.active.find: RecordNotFound
+    deactivated = deactivate_user(params[:id])
+    return not_found if deactivated != 1
+    redirect_to("/account/edit")
+  end
+
+  # Lazy people-list pagination (`last?` is `page == page_count`, so pages past the end stay empty and keep appending).
+  def index_stream
+    flags = account_flags
+    page = params[:page] < 1 ? 1 : params[:page]
+    count = active_people_count
+    pages = count == 0 ? 1 : (count + 499) / 500
+    @users = account_users_page(offset: (page - 1) * 500, user_id: current_user.id)
+    render :account_users_page, layout: false, content_type: "text/vnd.turbo-stream.html; charset=utf-8", locals: { can_administer: flags.admin == 1, has_next_page: page != pages, next_page: page + 1 }
+  end
+
+  def index
+    stream = params[:format].nil? ? turbo_stream_request? : params[:format].to_s == "turbo_stream"
+    return text("", status: 406, content_type: "text/html; charset=UTF-8") unless stream
+    flags = account_flags
+    page = params[:page] < 1 ? 1 : params[:page]
+    count = active_people_count
+    pages = count == 0 ? 1 : (count + 499) / 500
+    @users = account_users_page(offset: (page - 1) * 500, user_id: current_user.id)
+    render :account_users_page, layout: false, content_type: "text/vnd.turbo-stream.html; charset=utf-8", locals: { can_administer: flags.admin == 1, has_next_page: page != pages, next_page: page + 1 }
+  end
+end

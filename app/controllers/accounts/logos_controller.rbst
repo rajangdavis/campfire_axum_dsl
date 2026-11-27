@@ -1,0 +1,11 @@
+# Accounts::LogosController: removing the account's logo.
+controller do
+  before_action :ensure_can_administer
+
+  # Accounts::LogosController#destroy: ensure_can_administer, the logo's destroy (a no-op without one), redirect_to edit_account_url.
+  def destroy
+    return redirect_to("/account/edit") unless account_logo_attached # no logo: the destroy is a no-op
+    purge_account_logo
+    redirect_to("/account/edit")
+  end
+end

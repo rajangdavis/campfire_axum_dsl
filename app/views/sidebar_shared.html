@@ -1,0 +1,4 @@
+{% args id:, name:, class_names:, dom_id: %}
+{% link_to "/rooms/{{ id }}", id: "{{ dom_id }}", data: { rooms_list_target: "room", room_id: "{{ id }}", badge_dot_target: "unread", sorted_list_target: "item", sorted_list_name: "{{ name }}" }, style: "--column-gap: 0.5em", class: "{{ class_names }}" %}
+  <span class="overflow-ellipsis">{{ name }}</span>
+{% endlink_to %}

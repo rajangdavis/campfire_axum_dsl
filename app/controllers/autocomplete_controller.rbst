@@ -1,0 +1,30 @@
+controller do
+  helper :autocomplete_term, args: [:string?, :string?], returns: :string do |filter, query|
+    text = filter.to_s
+    text.empty? ? query.to_s : text
+  end
+
+  def index
+    term = autocomplete_term(params[:filter], params[:query])
+    pattern = "%#{term}%"
+    room = params[:room_id]
+    reachable = room.nil? ? true : !room_for_user(id: room, user_id: current_user.id).nil?
+    return html(file_text(:page_404), status: 404, content_type: "text/html; charset=UTF-8") unless reachable
+    found = room.nil? ? autocomplete_all_users(pattern: pattern) : autocomplete_room_users(room_id: room, pattern: pattern)
+    respond_to do |format|
+      format.html do
+        @users = found
+        render :autocomplete_users, layout: false
+      end
+      format.json do
+        items = found.map { |u|
+          json_object("name" => h(u.name), # the jbuilder's `json.name h(current_user.name)`
+                      "value" => u.id,
+                      "avatar_url" => "#{request_base_url}/users/#{rails_signed_id_for(u.id, purpose: "user/avatar", secret: :secret_key)}/avatar?v=#{u.avatar_version}",
+                      "sgid" => rails_signed_global_id("User", u.id, app: "campfire", secret: :secret_key))
+        }
+        text(json_array(items), content_type: "application/json; charset=utf-8")
+      end
+    end
+  end
+end

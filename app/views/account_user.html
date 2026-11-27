@@ -1,0 +1,38 @@
+{% args id:, name:, title:, active:, banned:, administrator:, avatar_version:, is_current:, can_administer: %}
+<li class="flex align-center gap margin-none {% if banned %}banned{% endif %}">
+  <figure class="avatar flex-item-no-shrink" style="--avatar-size: 3.75ch;">
+    {% link_to "/users/{{ id }}", title: "{{ title }}", class: "btn avatar", data: { turbo_frame: "_top" } %}<img aria-hidden="true" loading="lazy" src="/users/{{ rails_signed_id id, purpose: "user/avatar", secret: :secret_key }}/avatar?v={{ avatar_version }}" width="48" height="48" />{% endlink_to %}
+  </figure>
+
+  <div class="min-width">
+    <div class="overflow-ellipsis fill-shade"><strong>{{ name }}</strong></div>
+  </div>
+
+  <hr class="separator" aria-hidden="true">
+
+  {% if can_administer %}
+    {% if active %}
+      {% form_with data: { controller: "form" }, url: "/account/users/{{ id }}", accept_charset: "UTF-8", method: "post" %}
+        <input type="hidden" name="_method" value="patch" />
+        <label class="btn txt-small flex-item-no-shrink" for="role_user_{{ id }}">
+          <span class="for-screen-reader">Role: {% if administrator %}Administrator{% else %}Member{% endif %}</span>
+          {{ image_tag "crown.svg", aria: { hidden: "true" }, size: 20 }}
+          <input name="user[role]" {% if is_current %}disabled="disabled" {% endif %}type="hidden" value="member" /><input data-action="form#submit" hidden="hidden" id="role_user_{{ id }}" {% if is_current %}disabled="disabled" {% endif %}type="checkbox" value="administrator" {% if administrator %}checked="checked" {% endif %}name="user[role]" />
+        </label>
+      {% endform_with %}
+      {% if is_current %}
+      {% else %}
+        {% button_to "/account/users/{{ id }}", method: "delete", class: "btn txt-small flex-item-no-shrink btn--negative", data: { turbo_confirm: "Are you sure you want to permanently remove this person from the account? This can’t be undone." } %}
+          {{ image_tag "minus.svg", aria: { hidden: "true" }, size: 20 }}
+          <span class="for-screen-reader">Delete {{ name }}</span>
+        {% endbutton_to %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+  {% if is_current %}
+    {% link_to "/users/me/profile", class: "btn txt-small flex-item-no-shrink", target: "_top" %}
+      {{ image_tag "pencil.svg", aria: { hidden: "true" }, size: 20 }}
+      <span class="for-screen-reader">My settings</span>
+    {% endlink_to %}
+  {% endif %}
+</li>

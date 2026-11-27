@@ -1,0 +1,31 @@
+# Accounts::CustomStylesController: the account's custom CSS.
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+  end
+
+  before_action :ensure_can_administer
+
+  def edit
+    flash = take_flash
+    page = account_page || raise("the account was not read back")
+    flags = account_flags
+    account_settings_row = account_settings || raise("the account settings were not read back")
+    @body_class = account_body_class(flags)
+    @custom_styles = account_settings_row.custom_styles
+    @custom_styles_action = "#{request_base_url}/account/custom_styles"
+    render :account_custom_styles, locals: { logo_version: page.logo_version, flash: flash }
+  end
+
+  def update
+    update_custom_styles(css: account_params[:custom_styles].to_s)
+    redirect_to("/account/custom_styles/edit", notice: :notice_saved)
+  end
+
+  private
+
+  def account_params = params.expect(account: [:custom_styles])
+end

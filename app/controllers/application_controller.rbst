@@ -1,0 +1,14 @@
+# Campfire's ApplicationController: the filters every controller shares, in the order they apply. The Rack middleware
+# (use_layer) is in config/application.rbst, as Rails' config.middleware.
+application_controller do
+  include :LayoutLocals  # the layout locals every view reads
+  # Rails' before_action order is require_authentication then reject_banned_ip. An axum Router::layer wraps outward, so
+  # the filter declared first is the innermost and runs last: BlockBannedRequests is included before Authentication to put
+  # the ban check inside :authenticate, as Rails does (an unauthenticated non-GET still redirects to /session/new,
+  # while POST /session, which skips authentication, is still checked).
+  include :BlockBannedRequests  # before :reject_banned_ip
+  include :Authentication  # before :authenticate: the signed-in filter every controller shares
+  include :AllowBrowser  # pwa_browser, pwa_flag, pwa_blocked: ApplicationPlatform and allow_browser, from the User-Agent
+  include :Authorization  # ensure_can_administer, account_flags, not_found
+  include :Errors  # /404.html ... /502.html, the not_found page
+end

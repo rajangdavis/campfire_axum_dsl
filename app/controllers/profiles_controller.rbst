@@ -1,0 +1,34 @@
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+    logo_version = account_logo_version || ""
+  end
+
+  def update
+    avatar = user_params[:avatar]
+    saved_rows = save_profile(current_user.id, user_params[:name], user_params[:email_address], user_params[:password], user_params[:bio], avatar)
+    return render plain: "", status: :not_found if saved_rows != 1
+    return redirect_to("/users/me/profile", notice: :notice_avatar) unless avatar.nil?
+    redirect_to("/users/me/profile", notice: :notice_saved)
+  end
+
+  def show
+    flash = take_flash
+    me = profile_user(id: current_user.id) || raise("the user was not read back")
+    flags = current_flags
+    @shared = profile_memberships(user_id: current_user.id, direct: 0)
+    @directs = profile_memberships(user_id: current_user.id, direct: 1)
+    @transfer_url = "#{request_base_url}/session/transfers/#{rails_signed_id_for(current_user.id, purpose: "user/transfer", secret: :secret_key, expires_in: 14400)}"
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    referrer = request_referrer
+    @back_url = referrer.empty? || referrer == "#{request_base_url}/users/me/profile" ? "/" : referrer
+    render :user_profile, from: me, locals: { title: me.name, flash: flash, both: !@shared.empty? && !@directs.empty?, qr_id: urlsafe_base64(@transfer_url), pwa_browser: pwa_browser(user_agent), pwa_os: pwa_os(user_agent), pwa_sc_ios: pwa_flag(user_agent, "sc_ios"), pwa_ff_android: pwa_flag(user_agent, "ff_android"), pwa_safari_desktop: pwa_flag(user_agent, "safari_desktop"), pwa_install_hidden: pwa_flag(user_agent, "install_hidden"), pwa_edge: pwa_flag(user_agent, "edge") }
+  end
+
+  private
+
+  def user_params = params.expect(user: [:name, :avatar, :email_address, :password, :bio])
+end

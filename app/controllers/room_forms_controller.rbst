@@ -1,0 +1,205 @@
+controller do
+
+  layout_locals do
+    signed_in = true
+    user_id = current_user.id
+    user_name = current_user.name
+    logo_version = account_logo_version || ""
+  end
+
+  rescue_from(ActiveRecord::RecordNotFound) { redirect_to("/", alert: :room_not_found) }
+
+  before_action :set_room_or_home, only: %i[show_closed show_open update_closed destroy destroy_direct update_open], provides: :room
+  before_action :refuse_direct_room, only: %i[update_closed update_open]
+  before_action :ensure_can_administer_room, only: %i[update_closed destroy update_open]
+
+  def set_room_or_home
+    room_form_room!(id: params[:id], user_id: current_user.id)
+  end
+
+  def refuse_direct_room
+    return redirect_to("/", alert: :room_not_found) if room.kind == "direct"
+  end
+
+  def ensure_can_administer_room
+    flags = current_flags
+    return head(403) unless flags.admin == 1 || room.creator_id == current_user.id
+  end
+
+  def new_open
+    flags = current_flags
+    # ensure_permission_to_create_rooms: `head :forbidden` for a member when the account restricts room creation.
+    creation = sidebar_flags(user_id: current_user.id) || raise("the user was not read back")
+    return head(403) if creation.admin == 0 && creation.restrict == 1
+    @users = active_form_users()
+    @back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    render :room_form_open, locals: { title: "New chat room", can_administer: true, editing: false, form_url: "/rooms/opens", type_change_url: "/rooms/closeds/new", view_transition: "new-room", room_name: "New room", search: @users.length > 20, show_delete: false, delete_url: "" }
+  end
+
+  def edit_open
+    room = room_form_room(id: params[:id], user_id: current_user.id)
+    return render plain: "", status: :not_found if room.nil?
+    return render plain: "", status: :not_found if room.kind == "direct"
+    flags = current_flags
+    @users = active_form_users()
+    can_administer = flags.admin == 1 || room.creator_id == current_user.id
+    @back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    render :room_form_open, locals: { title: "Edit settings for #{room.name}", editing: true, form_url: "/rooms/opens/#{room.id}", type_change_url: "/rooms/closeds/#{room.id}/edit", view_transition: "edit-room-#{room.id}", room_name: room.name, search: @users.length > 20, show_delete: can_administer, delete_url: "#{request_base_url}/rooms/#{room.id}" }
+  end
+
+  def new_closed
+    flags = current_flags
+    # ensure_permission_to_create_rooms: `head :forbidden` for a member when the account restricts room creation.
+    creation = sidebar_flags(user_id: current_user.id) || raise("the user was not read back")
+    return head(403) if creation.admin == 0 && creation.restrict == 1
+    @selected_users = no_form_users()
+    @unselected_users = active_form_users()
+    @back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    render :room_form_closed, locals: { title: "New chat room", can_administer: true, editing: false, form_url: "/rooms/closeds", type_change_url: "/rooms/opens/new", view_transition: "new-room", room_name: "New room", has_selected_and_unselected: false, new_room: true, search: @selected_users.length + @unselected_users.length > 20, show_delete: false, delete_url: "" }
+  end
+
+  def edit_closed
+    room = room_form_room(id: params[:id], user_id: current_user.id)
+    return render plain: "", status: :not_found if room.nil?
+    return render plain: "", status: :not_found if room.kind == "direct"
+    flags = current_flags
+    @selected_users = room_form_selected_users(room_id: room.id)
+    @unselected_users = room_form_unselected_users(room_id: room.id)
+    can_administer = flags.admin == 1 || room.creator_id == current_user.id
+    @back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    render :room_form_closed, locals: { title: "Edit settings for #{room.name}", editing: true, form_url: "/rooms/closeds/#{room.id}", type_change_url: "/rooms/opens/#{room.id}/edit", view_transition: "edit-room-#{room.id}", room_name: room.name, has_selected_and_unselected: !@selected_users.empty? && !@unselected_users.empty?, new_room: false, search: @selected_users.length + @unselected_users.length > 20, show_delete: can_administer, delete_url: "#{request_base_url}/rooms/#{room.id}" }
+  end
+
+  def new_direct
+    flags = current_flags
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    if turbo_frame_request?
+      render :room_form_direct_new, layout: :turbo_frame
+    else
+      render :room_form_direct_new_page
+    end
+  end
+
+  def edit_direct
+    room = room_form_room(id: params[:id], user_id: current_user.id)
+    return render plain: "", status: :not_found if room.nil?
+    return render plain: "", status: :not_found if room.kind != "direct"
+    page = room_page(id: room.id, user_id: current_user.id) || raise("the room page was not read back")
+    @members = room_form_members(room_id: room.id, user_id: current_user.id)
+    flags = current_flags
+    @back_room_id = last_form_room_id(current_user.id, cookie(:last_room, signed: false).to_s.to_i)
+    @body_class = "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+    render :room_form_direct_edit, locals: { title: "Edit settings for #{page.label}", delete_url: "#{request_base_url}/rooms/directs/#{room.id}" }
+  end
+
+  params :NewRoom do
+    field :name, :string, in: :form, name: "room[name]"
+  end
+
+  def create_open
+    flags = sidebar_flags(user_id: current_user.id) || raise("the user was not read back")
+    return head(403) if flags.admin == 0 && flags.restrict == 1
+    shown_name = "#{params[:name]}"
+    room_id = create_open_room(params[:name], current_user.id) # models/room.axum.rb
+    broadcast_open_room_create(room_id, shown_name) # models/room_form.rbst
+    redirect_to("/rooms/#{room_id}")
+  end
+
+  params :ClosedRoomUpdate do
+    field :id, :i64, in: :path
+    field :name, :string, in: :form, name: "room[name]"
+    field :user_ids, list(:i64), in: :form, name: "user_ids[]", default: []
+  end
+
+  def index
+    room_id = last_room_of(user_id: current_user.id) || raise("the user is in no room")
+    redirect_to("/rooms/#{room_id}")
+  end
+
+  def show_closed
+    set_cookie :last_room, room.id.to_s, signed: false, http_only: false
+    redirect_to("/rooms/#{room.id}")
+  end
+
+  def show_open
+    set_cookie :last_room, room.id.to_s, signed: false, http_only: false
+    redirect_to("/rooms/#{room.id}")
+  end
+
+
+  def update_closed
+    ids = params[:user_ids].join(",")
+    shown_name = "#{params[:name]}"
+    saved_name = "#{params[:name]}"
+    revoked = revoked_room_members(room_id: room.id, ids: ids)
+    revised = revise_closed_room(room.id, ids, saved_name) # models/room.axum.rb
+    return render plain: "", status: :not_found if revised != 1
+    revoked.each { |member| close_remote_connections(member.user_id) }
+    broadcast_closed_room_update(room.id, shown_name) # models/room_form.rbst
+    redirect_to("/rooms/#{room.id}")
+  end
+
+  # No cable disconnect: Rails' `dependent: :delete_all` skips Membership's after_destroy_commit.
+  def destroy
+    remove_room(room.id) # models/room.axum.rb
+    broadcast_room_remove(room.kind, room.id) # models/room_form.rbst
+    redirect_to("/")
+  end
+
+
+  params :NewClosedRoom do
+    field :name, :string, in: :form, name: "room[name]"
+    field :user_ids, list(:i64), in: :form, name: "user_ids[]", default: []
+  end
+
+  def create_closed
+    flags = sidebar_flags(user_id: current_user.id) || raise("the user was not read back")
+    return head(403) if flags.admin == 0 && flags.restrict == 1
+    ids = params[:user_ids].join(",")
+    shown_name = "#{params[:name]}"
+    room_id = create_closed_room(params[:name], current_user.id, ids) # models/room.axum.rb
+    broadcast_closed_room_create(room_id, shown_name) # models/room_form.rbst
+    redirect_to("/rooms/#{room_id}")
+  end
+
+  params :NewDirectRoom do
+    field :user_ids, list(:i64), in: :form, name: "user_ids[]", default: []
+  end
+
+  def create_direct
+    chosen = params[:user_ids].join(",")
+    ids = chosen == "" ? "#{current_user.id}" : "#{chosen},#{current_user.id}"
+    room_id = find_or_create_direct_room(ids, current_user.id) # models/room.axum.rb
+    broadcast_direct_room_create(room_id) # models/room_form.rbst
+    redirect_to("/rooms/#{room_id}")
+  end
+
+  def destroy_direct
+    return redirect_to("/", alert: :room_not_found) if room.kind != "direct"
+    remove_room(room.id) # models/room.axum.rb
+    broadcast_room_remove("direct", room.id) # models/room_form.rbst
+    redirect_to("/")
+  end
+
+  params :OpenRoomUpdate do
+    field :id, :i64, in: :path
+    field :name, :string, in: :form, name: "room[name]"
+  end
+
+  def update_open
+    opened = room.kind != "open"
+    shown_name = "#{params[:name]}"
+    saved_name = "#{params[:name]}"
+    revised = revise_open_room(room.id, saved_name) # models/room.axum.rb
+    return render plain: "", status: :not_found if revised != 1
+    if opened
+      grant_access_to_all_users(id: room.id)
+    end
+    broadcast_open_room_update(room.id, shown_name) # models/room_form.rbst
+    redirect_to("/rooms/#{room.id}")
+  end
+end

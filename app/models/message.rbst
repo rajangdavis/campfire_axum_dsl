@@ -1,0 +1,495 @@
+model :Message, table: :messages do
+  belongs_to :room, model: :Room
+  belongs_to :creator, model: :User, default: -> { current(:user) }
+  has_many :boosts, dependent: :destroy
+  has_many :rich_texts, table: :action_text_rich_texts, as: :record, dependent: :delete_all
+  has_many :attachments, table: :active_storage_attachments, as: :record, dependent: :delete_all
+  has_one_attached :attachment
+  has_one :search_row, table: :message_search_index, foreign_key: :rowid, dependent: :delete_all
+  has_one :body_text, -> { where(name: "body") }, table: :action_text_rich_texts, as: :record
+
+  include :Timestamps
+
+  expr :message_param, type: :string, sql: "COALESCE({t}.client_message_id, CAST({t}.id AS TEXT))"
+  expr :renderable, type: :bool, sql: "CASE WHEN users.id IS NULL THEN 0 ELSE 1 END"
+  expr :has_boosts, type: :bool, sql: "EXISTS (SELECT 1 FROM boosts WHERE message_id = {t}.id)"
+  expr :has_attachment, type: :bool,
+       sql: "EXISTS (SELECT 1 FROM active_storage_attachments WHERE record_type = 'Message' AND record_id = {t}.id AND name = 'attachment')"
+  expr :has_mentions, type: :bool,
+       sql: "instr(COALESCE(action_text_rich_texts.body, ''), '<action-text-attachment') > 0"
+  expr :attachment_filename, type: :string,
+       sql: "COALESCE((SELECT b.filename FROM active_storage_attachments a JOIN active_storage_blobs b ON b.id = a.blob_id WHERE a.record_type = 'Message' AND a.record_id = {t}.id AND a.name = 'attachment' LIMIT 1), '')"
+  expr :before_cursor, type: :bool, args: { room_id: :i64, before: :i64 },
+       sql: ":before = 0 OR {t}.created_at < (SELECT a.created_at FROM messages a WHERE a.id = :before AND a.room_id = :room_id)"
+
+  scope :ordered, -> { order(:created_at) }
+  scope :first_page, -> { ordered.limit(40) }
+  scope :page_created_since, ->(time) { where(gt(:created_at, time)).first_page }
+  scope :message_rows, -> {
+    left_joins(:creator).joins(:room).left_joins(:body_text).select(
+      id: :id, param: expr(:message_param), creator_id: :creator_id,
+      creator_name: coalesce(col(:creator, :name), ""),
+      creator_title: coalesce(expr(:user_title, :creator), ""),
+      avatar_version: coalesce(expr(:updated_at_number, :creator), ""),
+      created_at: :created_at, created_ms: expr(:created_ms), updated_ms: expr(:updated_ms), created_iso: expr(:created_iso),
+      room_id: :room_id, renderable: expr(:renderable), room_label: expr(:direct_room_label, :room),
+      body: coalesce(col(:body_text, :body), ""),
+      has_boosts: expr(:has_boosts), has_attachment: expr(:has_attachment), has_mentions: expr(:has_mentions)
+    )
+  }
+
+  query :bot_older_exists, args: { room_id: :i64, id: :i64 }, returns: :bool do
+    where(room_id: arg(:room_id)).where(lt(:created_at, Message.where(id: arg(:id)).select(:created_at))).exists?
+  end
+
+  query :bot_newer_exists, args: { room_id: :i64, id: :i64 }, returns: :bool do
+    where(room_id: arg(:room_id)).where(gt(:created_at, Message.where(id: arg(:id)).select(:created_at))).exists?
+  end
+
+  query :user_messages, args: { user_id: :i64 }, returns: list(:BannedMessage) do
+    joins(:room).where(creator_id: arg(:user_id)).select(:room_id, param: expr(:message_param), room_class: col(:room, :type)).order(:id)
+  end
+
+  record :MessageRow do
+    field :id, :i64
+    field :param, :string
+    field :creator_id, :i64
+    field :creator_name, :string
+    field :creator_title, :string
+    field :avatar_version, :string
+    field :created_at, :string
+    field :created_ms, :i64
+    field :updated_ms, :i64
+    field :created_iso, :string
+    field :room_id, :i64
+    field :renderable, :bool
+    field :room_label, :string
+    field :body, :string
+    field :has_boosts, :bool
+    field :has_attachment, :bool
+    field :has_mentions, :bool
+    field :boosts, list(:BoostRow), from: :message_boosts, only_if: :has_boosts
+    field :presentation, list(:PresentationRow), from: :message_presentation, only_if: :has_attachment
+    field :mentions, list(:MentionRow), from: :message_mentions, only_if: :has_mentions
+  end
+
+  record :PresentationRow do
+    field :is_image, :bool
+    field :is_video, :bool
+    field :is_file, :bool
+    field :blob_id, :i64
+    field :filename, :string
+    field :filename_path, :string
+    field :format, :string
+    field :has_dims, :bool
+    field :box_width, :string
+    field :aspect, :string
+    field :width, :string
+    field :height, :string
+  end
+
+  record :MentionRow do
+    field :id, :i64
+    field :name, :string
+    field :title, :string
+    field :version, :string
+  end
+
+
+
+  query :message_presentation, args: { id: :i64 }, returns: list(:PresentationRow), sql: <<~SQL
+    WITH att AS MATERIALIZED (
+      SELECT b.id AS blob_id, b.filename AS filename, b.content_type AS content_type,
+             json_extract(b.metadata, '$.width') AS w, json_extract(b.metadata, '$.height') AS h
+      FROM active_storage_attachments a JOIN active_storage_blobs b ON b.id = a.blob_id
+      WHERE a.record_type = 'Message' AND a.record_id = :id AND a.name = 'attachment' LIMIT 1
+    ),
+    k AS MATERIALIZED (
+      SELECT att.*, CASE WHEN att.content_type LIKE 'video/%' THEN 'video'
+                         WHEN att.content_type IN ('image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/vnd.adobe.photoshop', 'image/vnd.microsoft.icon', 'image/webp', 'image/avif', 'image/heic', 'image/heif') THEN 'image'
+                         ELSE 'file' END AS kind
+      FROM att
+    ),
+    s AS MATERIALIZED (
+      SELECT k.*, CASE WHEN kind IN ('image', 'video') AND w IS NOT NULL AND h IS NOT NULL THEN 1 ELSE 0 END AS has_dims,
+             CASE WHEN w IS NOT NULL AND h IS NOT NULL AND (w > 1200 OR h > 800) THEN 1 ELSE 0 END AS scaled,
+             MIN(1200.0 / w, 800.0 / h) AS f
+      FROM k
+    ),
+    d AS MATERIALIZED (
+      SELECT s.*, CASE WHEN scaled THEN w * f ELSE w END AS dw, CASE WHEN scaled THEN h * f ELSE h END AS dh FROM s
+    ),
+    r AS MATERIALIZED (
+      SELECT d.*, dw / 2.0 AS r_box, dw * 1.0 / dh AS r_aspect, dw * 1.0 AS r_w, dh * 1.0 AS r_h FROM d
+    )
+    SELECT kind = 'image' AS is_image, kind = 'video' AS is_video, kind = 'file' AS is_file,
+           COALESCE(blob_id, 0) AS blob_id, COALESCE(filename, '') AS filename,
+           COALESCE(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(filename, '%', '%25'), ' ', '%20'), '"', '%22'), '#', '%23'), '&', '%26'), '+', '%2B'), ',', '%2C'), '/', '%2F'), ':', '%3A'), ';', '%3B'), '=', '%3D'), '?', '%3F'), '@', '%40'), '') AS filename_path,
+           CASE WHEN kind = 'video' THEN 'webp'
+                WHEN content_type = 'image/png' THEN 'png' WHEN content_type = 'image/gif' THEN 'gif' WHEN content_type = 'image/webp' THEN 'webp'
+                WHEN content_type = 'image/avif' THEN 'avif' ELSE 'jpg' END AS format,
+           has_dims,
+           CASE WHEN NOT has_dims THEN '' WHEN typeof(dw) = 'integer' THEN CAST(dw / 2 AS TEXT)
+                WHEN CAST(printf('%!.15g', r_box) AS REAL) = r_box THEN printf('%!.15g', r_box)
+                WHEN CAST(printf('%!.16g', r_box) AS REAL) = r_box THEN printf('%!.16g', r_box)
+                ELSE printf('%!.17g', r_box) END AS box_width,
+           CASE WHEN NOT has_dims THEN ''
+                WHEN CAST(printf('%!.15g', r_aspect) AS REAL) = r_aspect THEN printf('%!.15g', r_aspect)
+                WHEN CAST(printf('%!.16g', r_aspect) AS REAL) = r_aspect THEN printf('%!.16g', r_aspect)
+                ELSE printf('%!.17g', r_aspect) END AS aspect,
+           CASE WHEN NOT has_dims THEN '' WHEN typeof(dw) = 'integer' THEN CAST(dw AS TEXT)
+                WHEN CAST(printf('%!.15g', r_w) AS REAL) = r_w THEN printf('%!.15g', r_w)
+                WHEN CAST(printf('%!.16g', r_w) AS REAL) = r_w THEN printf('%!.16g', r_w)
+                ELSE printf('%!.17g', r_w) END AS width,
+           CASE WHEN NOT has_dims THEN '' WHEN typeof(dh) = 'integer' THEN CAST(dh AS TEXT)
+                WHEN CAST(printf('%!.15g', r_h) AS REAL) = r_h THEN printf('%!.15g', r_h)
+                WHEN CAST(printf('%!.16g', r_h) AS REAL) = r_h THEN printf('%!.16g', r_h)
+                ELSE printf('%!.17g', r_h) END AS height
+    FROM r
+  SQL
+
+  record :BoostRow do
+    field :id, :i64
+    field :booster_id, :i64
+    field :booster_title, :string
+    field :booster_version, :string
+    field :booster_name, :string
+    field :content, :string
+
+    def label = "#{booster_name} boosted #{content}"
+  end
+
+
+  query :last_page, args: { room_id: :i64 }, returns: list(:MessageRow) do
+    message_rows.where(room_id: arg(:room_id)).order(:created_at, :id).last(40)
+  end
+  query :messages_before, args: { room_id: :i64, before: :i64 }, returns: list(:MessageRow) do
+    message_rows.where(room_id: arg(:room_id)).where(lt(:created_at, Message.where(id: arg(:before), room_id: arg(:room_id)).select(:created_at))).order(:created_at, :id).last(40)
+  end
+  query :messages_after, args: { room_id: :i64, after: :i64 }, returns: list(:MessageRow) do
+    message_rows.where(room_id: arg(:room_id)).where(gt(:created_at, Message.where(id: arg(:after), room_id: arg(:room_id)).select(:created_at))).order(:created_at, :id).limit(40)
+  end
+  query :messages_around, args: { room_id: :i64, around: :i64 }, returns: list(:MessageRow) do
+    message_rows.where(id: arg(:around))
+      .or(where(id: Message.where(room_id: arg(:room_id)).where(lt(:created_at, Message.where(id: arg(:around), room_id: arg(:room_id)).select(:created_at))).order(created_at: :desc, id: :desc).limit(40).select(:id)))
+      .or(where(id: Message.where(room_id: arg(:room_id)).where(gt(:created_at, Message.where(id: arg(:around), room_id: arg(:room_id)).select(:created_at))).order(created_at: :asc, id: :asc).limit(40).select(:id)))
+      .where(room_id: arg(:room_id)).order(:created_at, :id)
+  end
+
+  query :bot_messages_last, args: { room_id: :i64, before: :i64 }, returns: list(:BotMessage) do
+    left_joins(:creator).left_joins(:body_text).where(room_id: arg(:room_id))
+      .where(expr(:before_cursor, room_id: arg(:room_id), before: arg(:before)))
+      .select(id: :id, created_at: expr(:created_iso_ms), body: coalesce(col(:body_text, :body), ""), filename: expr(:attachment_filename),
+              creator_id: :creator_id, creator_name: coalesce(col(:creator, :name), ""), creator_role: coalesce(expr(:role_name, :creator), ""),
+              avatar_version: coalesce(expr(:updated_at_number, :creator), ""), room_id: :room_id)
+      .order(:created_at, :id).last(40)
+  end
+
+  query :bot_messages_after, args: { room_id: :i64, after: :i64 }, returns: list(:BotMessage) do
+    left_joins(:creator).left_joins(:body_text).where(room_id: arg(:room_id))
+      .where(gt(:created_at, Message.where(id: arg(:after), room_id: arg(:room_id)).select(:created_at)))
+      .select(id: :id, created_at: expr(:created_iso_ms), body: coalesce(col(:body_text, :body), ""), filename: expr(:attachment_filename),
+              creator_id: :creator_id, creator_name: coalesce(col(:creator, :name), ""), creator_role: coalesce(expr(:role_name, :creator), ""),
+              avatar_version: coalesce(expr(:updated_at_number, :creator), ""), room_id: :room_id)
+      .order(:created_at, :id).limit(40)
+  end
+
+  query :bot_message, args: { room_id: :i64, id: :i64 }, returns: :BotMessage? do
+    left_joins(:creator).left_joins(:body_text).where(id: arg(:id), room_id: arg(:room_id))
+      .select(id: :id, created_at: expr(:created_iso_ms), body: coalesce(col(:body_text, :body), ""), filename: expr(:attachment_filename),
+              creator_id: :creator_id, creator_name: coalesce(col(:creator, :name), ""), creator_role: coalesce(expr(:role_name, :creator), ""),
+              avatar_version: coalesce(expr(:updated_at_number, :creator), ""), room_id: :room_id)
+  end
+
+  # --- search (searches_controller.rb, message/searchable.rb): Current.user.reachable_messages.search(q).last(100) ----
+  # `search` ends in `.ordered` (created_at), so the last 100 are the newest by creation time, oldest first; an id order
+  # agrees only while ids follow creation (the custom_styles, restricted and crowd seeds have a message where they do not).
+
+  query :search_messages, args: { user_id: :i64, q: :string }, returns: list(:MessageRow), sql: <<~SQL
+    SELECT id, param, creator_id, creator_name, creator_title, avatar_version, created_at, created_ms, updated_ms, created_iso, room_id, renderable, room_label, body, has_boosts, has_attachment, has_mentions FROM (
+      SELECT m.id AS id, COALESCE(m.client_message_id, CAST(m.id AS TEXT)) AS param, m.creator_id AS creator_id, COALESCE(u.name, '') AS creator_name,
+             COALESCE(CASE WHEN COALESCE(u.bio, '') = '' THEN u.name ELSE u.name || ' – ' || u.bio END, '') AS creator_title,
+             COALESCE(strftime('%Y%m%d%H%M%S', u.updated_at), '') AS avatar_version,
+             m.created_at AS created_at,
+             CAST(strftime('%s', m.created_at) AS INTEGER) * 1000 + CAST(substr(strftime('%f', m.created_at), 4) AS INTEGER) AS created_ms,
+             CAST(strftime('%s', m.updated_at) AS INTEGER) * 1000 + CAST(substr(strftime('%f', m.updated_at), 4) AS INTEGER) AS updated_ms,
+             strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) AS created_iso,
+             m.room_id AS room_id, CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS renderable,
+             CASE WHEN r.type = 'Rooms::Direct' THEN COALESCE((SELECT CASE WHEN o.cnt = 1 THEN o.s ELSE substr(o.s, 1, length(o.s) - length(o.last_name) - 2) || CASE o.cnt WHEN 2 THEN ' and ' ELSE ', and ' END || o.last_name END FROM (SELECT COUNT(*) AS cnt, group_concat(n.name, ', ') AS s, (SELECT u2.name FROM memberships m2 JOIN users u2 ON u2.id = m2.user_id WHERE m2.room_id = r.id ORDER BY u2.id DESC LIMIT 1) AS last_name FROM (SELECT u3.name AS name FROM memberships m3 JOIN users u3 ON u3.id = m3.user_id WHERE m3.room_id = r.id ORDER BY u3.id) AS n) AS o WHERE o.cnt > 0), '') ELSE COALESCE(r.name, '') END AS room_label,
+             COALESCE(t.body, '') AS body,
+             EXISTS (SELECT 1 FROM boosts WHERE message_id = m.id) AS has_boosts,
+             EXISTS (SELECT 1 FROM active_storage_attachments WHERE record_type = 'Message' AND record_id = m.id AND name = 'attachment') AS has_attachment,
+             instr(COALESCE(t.body, ''), '<action-text-attachment') > 0 AS has_mentions
+      FROM messages m
+      JOIN message_search_index idx ON idx.rowid = m.id
+      LEFT JOIN users u ON u.id = m.creator_id
+      JOIN rooms r ON r.id = m.room_id
+      LEFT JOIN action_text_rich_texts t ON t.record_type = 'Message' AND t.record_id = m.id AND t.name = 'body'
+      WHERE m.room_id IN (SELECT room_id FROM memberships WHERE user_id = :user_id) AND idx.body MATCH :q
+      ORDER BY m.created_at DESC LIMIT 100
+    ) ORDER BY created_at ASC
+  SQL
+
+  # Orders by idx.rowid DESC (matching once-campfire-rust's search_index_page) when CAMPFIRE_SEARCH_ORDER_BY_ID=1,
+  # letting SQLite walk FTS5 newest-first and stop at 100 without sorting every match.
+  query :search_messages_by_id, args: { user_id: :i64, q: :string }, returns: list(:MessageRow), sql: <<~SQL
+    SELECT id, param, creator_id, creator_name, creator_title, avatar_version, created_at, created_ms, updated_ms, created_iso, room_id, renderable, room_label, body, has_boosts, has_attachment, has_mentions FROM (
+      SELECT m.id AS id, COALESCE(m.client_message_id, CAST(m.id AS TEXT)) AS param, m.creator_id AS creator_id, COALESCE(u.name, '') AS creator_name,
+             COALESCE(CASE WHEN COALESCE(u.bio, '') = '' THEN u.name ELSE u.name || ' – ' || u.bio END, '') AS creator_title,
+             COALESCE(strftime('%Y%m%d%H%M%S', u.updated_at), '') AS avatar_version,
+             m.created_at AS created_at,
+             CAST(strftime('%s', m.created_at) AS INTEGER) * 1000 + CAST(substr(strftime('%f', m.created_at), 4) AS INTEGER) AS created_ms,
+             CAST(strftime('%s', m.updated_at) AS INTEGER) * 1000 + CAST(substr(strftime('%f', m.updated_at), 4) AS INTEGER) AS updated_ms,
+             strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) AS created_iso,
+             m.room_id AS room_id, CASE WHEN u.id IS NULL THEN 0 ELSE 1 END AS renderable,
+             CASE WHEN r.type = 'Rooms::Direct' THEN COALESCE((SELECT CASE WHEN o.cnt = 1 THEN o.s ELSE substr(o.s, 1, length(o.s) - length(o.last_name) - 2) || CASE o.cnt WHEN 2 THEN ' and ' ELSE ', and ' END || o.last_name END FROM (SELECT COUNT(*) AS cnt, group_concat(n.name, ', ') AS s, (SELECT u2.name FROM memberships m2 JOIN users u2 ON u2.id = m2.user_id WHERE m2.room_id = r.id ORDER BY u2.id DESC LIMIT 1) AS last_name FROM (SELECT u3.name AS name FROM memberships m3 JOIN users u3 ON u3.id = m3.user_id WHERE m3.room_id = r.id ORDER BY u3.id) AS n) AS o WHERE o.cnt > 0), '') ELSE COALESCE(r.name, '') END AS room_label,
+             COALESCE(t.body, '') AS body,
+             EXISTS (SELECT 1 FROM boosts WHERE message_id = m.id) AS has_boosts,
+             EXISTS (SELECT 1 FROM active_storage_attachments WHERE record_type = 'Message' AND record_id = m.id AND name = 'attachment') AS has_attachment,
+             instr(COALESCE(t.body, ''), '<action-text-attachment') > 0 AS has_mentions
+      FROM message_search_index idx
+      JOIN messages m ON m.id = idx.rowid
+      JOIN memberships mem ON mem.room_id = m.room_id AND mem.user_id = :user_id
+      LEFT JOIN users u ON u.id = m.creator_id
+      JOIN rooms r ON r.id = m.room_id
+      LEFT JOIN action_text_rich_texts t ON t.record_type = 'Message' AND t.record_id = m.id AND t.name = 'body'
+      WHERE idx.body MATCH :q
+      ORDER BY idx.rowid DESC LIMIT 100
+    ) ORDER BY id ASC
+  SQL
+
+  query :no_messages, args: {}, returns: list(:MessageRow), sql: <<~SQL
+    SELECT 0 AS id, '' AS param, 0 AS creator_id, '' AS creator_name, '' AS creator_title, '' AS avatar_version, '' AS created_at,
+           0 AS created_ms, 0 AS updated_ms, '' AS created_iso, 0 AS room_id, 0 AS renderable, '' AS room_label, '' AS body,
+           0 AS has_boosts, 0 AS has_attachment, 0 AS has_mentions WHERE 0
+  SQL
+
+  # Uses RETURNING (not last_insert_rowid) so pooled connections stay safe; shares message_stamp with receive_message.
+
+  query :random_uuid, args: {}, returns: :string, sql: <<~SQL
+    SELECT lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-'
+           || substr('89ab', (abs(random()) % 4) + 1, 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))
+  SQL
+
+  query :purge_set, args: { ids: :string }, returns: :string, sql: <<~SQL
+    WITH base(id) AS (SELECT value FROM json_each('[' || :ids || ']')),
+    previews(id) AS (SELECT a.blob_id FROM active_storage_attachments a WHERE a.record_type = 'ActiveStorage::Blob' AND a.name = 'preview_image' AND a.record_id IN (SELECT id FROM base)),
+    owners(id) AS (SELECT id FROM base UNION SELECT id FROM previews),
+    variants(id) AS (SELECT a.blob_id FROM active_storage_attachments a JOIN active_storage_variant_records v ON a.record_type = 'ActiveStorage::VariantRecord' AND a.record_id = v.id WHERE v.blob_id IN (SELECT id FROM owners))
+    SELECT COALESCE(group_concat(id), '') FROM (SELECT id FROM owners UNION SELECT id FROM variants)
+  SQL
+
+  query :message_stamp, args: {}, returns: :string, sql: "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')"
+
+  after_create :index_message
+  after_create_commit :receive_message
+  after_update_commit :reindex_message
+
+  query :create_message, args: { room_id: :i64, creator_id: :i64, client_message_id: :string, created_at: :string }, returns: :i64 do
+    insert!(client_message_id: arg(:client_message_id), room_id: arg(:room_id), creator_id: arg(:creator_id),
+           created_at: arg(:created_at), updated_at: arg(:created_at), returning: :id)
+  end
+
+  expr :message_now, type: :string, sql: "strftime('%Y-%m-%d %H:%M:%f', 'now')"
+
+  execute :touch_message, args: { message_id: :i64 } do
+    where(id: arg(:message_id)).touch_all
+  end
+
+  execute :update_message_record, args: { message_id: :i64 } do
+    where(id: arg(:message_id)).update(updated_at: expr(:message_now))
+  end
+
+
+  query :message_row, args: { id: :i64 }, returns: :MessageRow? do
+    message_rows.where(id: arg(:id))
+  end
+
+  # Newly created text message: has no boosts and no attachment, so skip both EXISTS subqueries.
+  query :new_message_row, args: { id: :i64 }, returns: :MessageRow? do
+    left_joins(:creator).joins(:room).left_joins(:body_text).where(id: arg(:id)).select(
+      id: :id, param: expr(:message_param), creator_id: :creator_id,
+      creator_name: coalesce(col(:creator, :name), ""),
+      creator_title: coalesce(expr(:user_title, :creator), ""),
+      avatar_version: coalesce(expr(:updated_at_number, :creator), ""),
+      created_at: :created_at, created_ms: expr(:created_ms), updated_ms: expr(:updated_ms), created_iso: expr(:created_iso),
+      room_id: :room_id, renderable: expr(:renderable), room_label: expr(:direct_room_label, :room),
+      body: coalesce(col(:body_text, :body), ""),
+      has_boosts: false, has_attachment: false, has_mentions: expr(:has_mentions)
+    )
+  end
+  query :delete_own_boost, args: { message_id: :i64, id: :i64, booster_id: :i64 }, returns: :i64?, sql: <<~SQL
+    DELETE FROM boosts WHERE id = :id AND message_id = :message_id AND booster_id = :booster_id RETURNING message_id
+  SQL
+
+  execute :destroy_message, args: { id: :i64 } do
+    where(id: arg(:id)).destroy
+  end
+
+  query :message_dom_param, args: { id: :i64 }, returns: :MessageParam? do
+    where(id: arg(:id)).select(param: expr(:message_param))
+  end
+
+  execute :destroy_user_messages, args: { user_id: :i64 } do
+    where(creator_id: arg(:user_id)).destroy
+  end
+
+  query :messages_created_since, args: { room_id: :i64, since: :i64 }, returns: list(:MessageRow) do
+    message_rows.where(room_id: arg(:room_id)).where(gt(expr(:created_ms), arg(:since))).order(:created_at, :id).limit(40)
+  end
+  query :messages_updated_since, args: { room_id: :i64, since: :i64 }, returns: list(:MessageRow) do
+    message_rows.where(room_id: arg(:room_id)).where(gt(expr(:updated_ms), arg(:since)))
+                .where.not(id: Message.where(room_id: arg(:room_id)).where(gt(expr(:created_ms), arg(:since))).order(:created_at, :id).limit(40).select(:id))
+                .order(:created_at, :id).last(40)
+  end
+  query :room_message_id, args: { room_id: :i64, id: :i64 }, returns: :i64? do
+    where(id: arg(:id), room_id: arg(:room_id)).pick(:id)
+  end
+
+  query :room_message_count, args: { room_id: :i64 }, returns: :i64 do
+    where(room_id: arg(:room_id)).count
+  end
+
+  def broadcast_create(room, message, base_url)
+    if cable_subscribers?
+      stream_kind = room.is_a?(Rooms::Open) ? "open" : (room.is_a?(Rooms::Closed) ? "closed" : "direct")
+      origin = base_url.split(":")
+      broadcast_base = "#{origin[0] || ""}:#{origin[1] || ""}"
+      broadcast_append_to(room, :messages, app: "campfire", target: "messages_rooms_#{stream_kind}_#{room.id}", html: render_to_string(:message_broadcast, from: message, locals: { message_id: message.id, base_url: broadcast_base }))
+      room_member_ids(room_id: room.id).each { |member| broadcast("user_#{member.user_id}_unreads", "roomId" => room.id) }
+    end
+  end
+
+  def broadcast_replace(room, edited, base_url)
+    origin = base_url.split(":")
+    broadcast_base = "#{origin[0] || ""}:#{origin[1] || ""}"
+    broadcast_replace_to(room, :messages, app: "campfire", target: "presentation_message_#{edited.param}", html: render_to_string(:message_presentation_broadcast, from: edited, locals: { base_url: broadcast_base }), maintain_scroll: true)
+  end
+
+  def broadcast_remove(room_class, room_id, message_param)
+    broadcast_remove_to(global_id_param(room_class, room_id, app: "campfire"), :messages, target: "message_#{message_param}")
+  end
+
+  # Builds a MessageRow directly from values already in memory (0 table reads) inside the insert transaction.
+  query :created_message_row, args: { id: :i64, param: :string, creator_id: :i64, creator_name: :string, creator_title: :string, avatar_version: :string, stamp: :string, room_id: :i64, room_label: :string, body: :string }, returns: :MessageRow?, sql: <<~SQL
+    WITH c AS (
+      SELECT CAST(strftime('%s', :stamp) AS INTEGER) * 1000 + CAST(substr(strftime('%f', :stamp), 4) AS INTEGER) AS ms,
+             strftime('%Y-%m-%dT%H:%M:%SZ', :stamp) AS iso
+    )
+    SELECT :id AS id,
+           :param AS param,
+           :creator_id AS creator_id,
+           :creator_name AS creator_name,
+           :creator_title AS creator_title,
+           :avatar_version AS avatar_version,
+           :stamp AS created_at,
+           c.ms AS created_ms,
+           c.ms AS updated_ms,
+           c.iso AS created_iso,
+           :room_id AS room_id,
+           1 AS renderable,
+           :room_label AS room_label,
+           :body AS body,
+           0 AS has_boosts,
+           0 AS has_attachment,
+           0 AS has_mentions
+    FROM c
+  SQL
+
+  def create_text_message_row(room_id, creator_id, creator_name, creator_title, avatar_version, room_label, client_message_id, body, indexed)
+    has_body = body != ""
+    transaction do
+      stamp = message_stamp
+      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed)
+      if has_body
+        create_message_body(message_id: id, body: body)
+      end
+      touch_room(room_id: room_id)
+      created_message_row(id: id, param: client_message_id, creator_id: creator_id, creator_name: creator_name, creator_title: creator_title, avatar_version: avatar_version, stamp: stamp, room_id: room_id, room_label: room_label, body: body)
+    end
+  end
+
+  def create_text_message(room_id, creator_id, client_message_id, body, indexed)
+    has_body = body != ""
+    transaction do
+      stamp = message_stamp
+      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed)
+      if has_body
+        create_message_body(message_id: id, body: body)
+      end
+      touch_room(room_id: room_id)
+      id
+    end
+  end
+
+  # Writes upload to Disk before the transaction so a disk failure returns 500 before any row exists.
+  def create_room_message(room_id, creator_id, client_message_id, body, indexed, attachment)
+    file_name = attachment&.filename || ""
+    file_type = attachment&.content_type || ""
+    attachment_present = !attachment.nil?
+    stored = attachment&.store_file(setting(:storage))
+    key = stored&.key || ""
+    has_body = body != ""
+    message_id = transaction do
+      stamp = message_stamp
+      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed)
+      if has_body
+        create_message_body(message_id: id, body: body)
+      end
+      attach(:attachment, id, stored, fresh: true)
+      touch_room(room_id: room_id)
+      id
+    end
+    if attachment_present && variable_content_type(file_type)
+      thumb = thumb_variation(content_type: file_type) || raise("the thumb variation was not read")
+      storage = setting(:storage)
+      variant = image_variant("#{storage}/#{key[0, 2].to_s}/#{key[2, 2].to_s}/#{key}", variant_filename(file_name, thumb.format), 1200, 800)
+      variant_name = variant&.filename || ""
+      variant_type = variant&.content_type || ""
+      variant_metadata = variant&.metadata || ""
+      variant_size = variant&.size || 0
+      variant_checksum = variant&.checksum || ""
+      variant_key = if variant.nil?
+        ""
+      else
+        variant.store(storage)
+      end
+      if variant_key != ""
+        transaction do
+          create_variant_record(blob_key: key, digest: thumb.digest)
+          insert_blob(key: variant_key, filename: variant_name, content_type: variant_type, metadata: variant_metadata, byte_size: variant_size, checksum: variant_checksum)
+          attach_variant_image(blob_key: key, digest: thumb.digest, variant_key: variant_key)
+        end
+      end
+    end
+    message_id
+  end
+
+  def update_message(message_id, body, indexed)
+    transaction do
+      save_message_body(message_id: message_id, body: body)
+      update_message_record(message_id: message_id, body: indexed)
+      touch_message_room(message_id: message_id)
+      message_id
+    end
+  end
+
+  def boost_message(message_id, booster_id, content)
+    transaction do
+      touch_message(message_id: message_id)
+      touch_message_room(message_id: message_id)
+      create_boost(message_id: message_id, booster_id: booster_id, content: content)
+    end
+  end
+
+  def destroy_room_message(message_id)
+    purged = purge_set(ids: message_blob_ids(message_id: message_id))
+    transaction do
+      touch_message_room(message_id: message_id)
+      destroy_message(id: message_id)
+      purge_blob_dependents(ids: purged)
+      purge_blob_variant_records(ids: purged)
+      purge_blobs(ids: purged)
+    end
+  end
+end

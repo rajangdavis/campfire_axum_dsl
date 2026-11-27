@@ -1,0 +1,75 @@
+model do
+
+  record :RoomFormUser do
+    field :id, :i64
+    field :name, :string
+    field :title, :string
+    field :version, :string
+    field :value, :string
+  end
+
+
+  query :no_form_users, args: {}, returns: list(:RoomFormUser), sql: <<~SQL
+    SELECT 0 AS id, '' AS name, '' AS title, '' AS version, '' AS value WHERE 0
+  SQL
+
+  record :RoomFormRoom do
+    field :id, :i64
+    field :name, :string
+    field :kind, :string
+    field :creator_id, :i64
+  end
+
+  def last_form_room_id(user_id, saved)
+    visited = room_for_user(id: saved, user_id: user_id)
+    visited&.id || (first_room_id(user_id: user_id) || 0)
+  end
+
+
+
+  # Removed members get cable disconnect (reconnect: true) rather than a sidebar broadcast, matching Rails.
+
+  query :direct_room_for, args: { ids: :string }, returns: :i64?, sql: <<~SQL
+    WITH wanted AS (SELECT DISTINCT u.id AS id FROM users u WHERE u.id IN (SELECT value FROM json_each('[' || :ids || ']')))
+    SELECT r.id FROM rooms r JOIN memberships m ON m.room_id = r.id
+    WHERE r.type = 'Rooms::Direct'
+    GROUP BY r.id
+    HAVING COUNT(*) = (SELECT COUNT(*) FROM wanted) AND SUM(m.user_id IN (SELECT id FROM wanted)) = (SELECT COUNT(*) FROM wanted)
+    ORDER BY r.id LIMIT 1
+  SQL
+
+
+  def broadcast_open_room_create(room_id, shown_name)
+    broadcast_prepend_to("rooms", target: "shared_rooms", html: render_to_string(:room_list_broadcast, locals: { id: room_id, name: shown_name, class_names: "align-center gap room btn txt-nowrap", dom_id: "list_rooms_open_#{room_id}" }))
+  end
+
+  def broadcast_open_room_update(room_id, shown_name)
+    broadcast_replace_to("rooms", target: "list_rooms_open_#{room_id}", html: render_to_string(:room_list_broadcast, locals: { id: room_id, name: shown_name, class_names: "align-center gap room btn txt-nowrap", dom_id: "list_rooms_open_#{room_id}" }))
+  end
+
+  def broadcast_closed_room_create(room_id, shown_name)
+    html = render_to_string(:room_list_broadcast, locals: { id: room_id, name: shown_name, class_names: "align-center gap room btn txt-nowrap", dom_id: "list_rooms_closed_#{room_id}" })
+    room_member_ids(room_id: room_id).each { |member| broadcast_prepend_to(global_id_param("User", member.user_id, app: "campfire"), :rooms, target: "shared_rooms", html: html) }
+  end
+
+  def broadcast_closed_room_update(room_id, shown_name)
+    html = render_to_string(:room_list_broadcast, locals: { id: room_id, name: shown_name, class_names: "align-center gap room btn txt-nowrap", dom_id: "list_rooms_closed_#{room_id}" })
+    room_member_ids(room_id: room_id).each { |member| broadcast_replace_to(global_id_param("User", member.user_id, app: "campfire"), :rooms, target: "list_rooms_closed_#{room_id}", html: html) }
+  end
+
+  def broadcast_direct_room_create(room_id)
+    room_member_ids(room_id: room_id).each do |member|
+      cache_sidebar_direct(user_id: member.user_id)
+      sidebar_direct_rooms(user_id: member.user_id).select { |d| d.room_id == room_id }.each { |entry| broadcast_prepend_to(global_id_param("User", member.user_id, app: "campfire"), :rooms, target: "direct_rooms", html: render_to_string(:direct_list_broadcast, from: entry)) }
+    end
+  end
+
+  def broadcast_room_remove(kind, room_id)
+    broadcast_remove_to("rooms", target: "list_rooms_#{kind}_#{room_id}")
+  end
+
+  def broadcast_room_visibility(room_id, kind, label, user_id, previous)
+    involvement_hides_room(room_id: room_id, user_id: user_id).each { |member| broadcast_remove_to(global_id_param("User", member.user_id, app: "campfire"), :rooms, target: "list_rooms_#{kind}_#{room_id}") }
+    involvement_shows_room(room_id: room_id, user_id: user_id, previous: previous).each { |member| broadcast_prepend_to(global_id_param("User", member.user_id, app: "campfire"), :rooms, target: "shared_rooms", html: render_to_string(:room_list_broadcast, locals: { id: room_id, name: label, class_names: "align-center gap room btn txt-nowrap", dom_id: "list_rooms_#{kind}_#{room_id}" })) }
+  end
+end

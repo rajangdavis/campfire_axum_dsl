@@ -1,0 +1,35 @@
+model :Attachment, table: :active_storage_attachments do
+  # ActiveStorage::Attachment. An attachment names its record by type, id and name; the newest one answers when there
+  # are several (the app attaches one logo and one avatar, so there is one).
+  belongs_to :blob, model: :Blob
+
+  query :logo_source, args: {}, returns: :LogoSource? do
+    joins(:blob).where(record_type: "Account", name: "logo").order(id: :desc)
+      .select(key: col(:blob, :key), filename: col(:blob, :filename), content_type: col(:blob, :content_type))
+  end
+
+  query :avatar_source, args: { user_id: :i64 }, returns: :AvatarSource? do
+    joins(:blob).where(record_type: "User", record_id: arg(:user_id), name: "avatar").order(id: :desc)
+      .select(key: col(:blob, :key), filename: col(:blob, :filename), content_type: col(:blob, :content_type))
+  end
+
+  # The attachment statements of the user's avatar, the account's logo and a message's file are derived by `has_one_attached :avatar`
+  # (models/user.axum.rb), `:logo` (models/account.axum.rb) and `:attachment` (models/message.axum.rb); `attach` and `purge` run them. A new logo has no variant until one is
+  # made: Rails resizes it with libvips on the first GET /account/logo, which the port cannot (GAPS), so that answer stays the stock icon.
+
+  # The blobs of a set of messages' attachments: one message, or every message of one person.
+  query :message_blob_ids, args: { message_id: :i64 }, returns: :string do
+    where(record_type: "Message", record_id: arg(:message_id)).pick(coalesce(group_concat(:blob_id), ""))
+  end
+
+  query :creator_message_blob_ids, args: { user_id: :i64 }, returns: :string do
+    where(record_type: "Message", record_id: Message.where(creator_id: arg(:user_id)).select(:id)).pick(coalesce(group_concat(:blob_id), ""))
+  end
+
+  # ActiveStorage::Blob#purge: the attachments that hang off the blobs `ids` names (comma-separated), a blob's variant
+  # records' image attachments and the attachments whose record is the blob itself (its preview_image).
+  execute :purge_blob_dependents, args: { ids: :string } do
+    where(record_type: "ActiveStorage::VariantRecord", record_id: VariantRecord.where(blob_id: in_ids(arg(:ids))).select(:id))
+      .or(where(record_type: "ActiveStorage::Blob", record_id: in_ids(arg(:ids)))).delete_all
+  end
+end

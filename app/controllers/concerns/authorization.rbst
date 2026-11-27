@@ -1,0 +1,18 @@
+concern :Authorization do
+  def account_flags
+    current_flags
+  end
+
+  def ensure_can_administer
+    flags = account_flags
+    return head(403) unless flags.admin == 1
+  end
+
+  def account_body_class(flags)
+    "#{flags.admin == 1 ? "admin" : ""}#{flags.logo == 1 ? " account-has-logo" : ""}".strip
+  end
+
+  def not_found
+    html(file_text(:page_404), status: 404, content_type: "text/html; charset=UTF-8")
+  end
+end

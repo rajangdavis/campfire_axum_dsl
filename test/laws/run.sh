@@ -1,5 +1,5 @@
 #!/bin/bash
-# Campfire's laws (test/laws/*.axum.rb, included by campfire.axum.rb): `axum_dsl test` builds the crate and runs them
+# Campfire's laws (test/laws/*.axum.rb, included by config/application.rbst): `axum_dsl test` builds the crate and runs them
 # with cargo test, against a disposable database made from the schema, test/seed.sql and test/laws/setup.sql.
 #   test/laws/run.sh            AXUM_DSL_SEED=<u64> test/laws/run.sh explores other inputs
 set -euo pipefail
@@ -16,4 +16,4 @@ mkdir -p "$work/files"
 export DATABASE_PATH="$work/campfire.sqlite3" ACTIVE_STORAGE_PATH="$work/files"
 export SECRET_KEY_BASE="${SECRET_KEY_BASE:-laws-secret-key-base-that-is-at-least-32-bytes-long}"
 export RATE_LIMIT=0 FRONT=0 CAMPFIRE_RESPONSE_CACHE_MB=0
-exec ruby ../axum_dsl/exe/axum_dsl test campfire.axum.rb -o "${LAWS_OUT:-/tmp/campfire_axum_dsl-laws}"
+exec ruby ../axum_dsl/exe/axum_dsl test config/application.rbst -o "${LAWS_OUT:-/tmp/campfire_axum_dsl-laws}"

@@ -1,0 +1,16 @@
+model do
+  # FirstRun.create!(user_params) and start_new_session_for(user): the account, its administrator (with an avatar when
+  # one came), the "All Talk" open room with the administrator in it, and the session, in one transaction. The rows
+  # the session insert changed: 1 when the person is signed in.
+  def create_first_run(name, email, password, avatar, token, ip, agent)
+    stored = avatar&.store_file(setting(:storage))
+    transaction do
+      create_first_account
+      id = create_administrator(name: name, email: email, password: password)
+      room_id = insert_open_room(name: "All Talk", creator_id: id)
+      grant_room_member(room_id: room_id, user_id: id)
+      attach(:avatar, id, stored, fresh: true)
+      start_session(token: token, user_id: id, ip: ip, agent: agent)
+    end
+  end
+end

@@ -1,0 +1,19 @@
+model :"Rooms::Open", inherits_from: :Room do
+  # app/models/rooms/open.rb. Rooms::Open.create!: the id comes from RETURNING; insert! writes the type.
+  query :insert_open_room, args: { name: :string, creator_id: :i64 }, returns: :i64 do
+    insert!(name: arg(:name), creator_id: arg(:creator_id), returning: :id)
+  end
+
+  # Rooms::Open `after_save_commit :grant_access_to_all_users`: expanded at the end of the transaction that inserts the room.
+  after_save_commit :grant_access_to_all_users
+
+  # Rooms::Open.create_for(room_params, users: Current.user): the room, the creator's membership and the after_save_commit
+  # grant to every active user (declared above), in one transaction. The new room's id.
+  def create_open_room(name, creator_id)
+    transaction do
+      id = insert_open_room(name: name, creator_id: creator_id)
+      grant_room_member(room_id: id, user_id: creator_id)
+      id
+    end
+  end
+end

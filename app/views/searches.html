@@ -1,0 +1,82 @@
+{% content_for :title %}Search{% endcontent_for %}{% content_for :body_class %}{{ @body_class }}{% endcontent_for %}
+{% content_for :nav %}
+  {% if has_query %}
+    <div class="searches__query flex align-center gap pad-block-start-half">
+      <div class="btn btn--reversed btn--faux align-center gap txt-nowrap">
+        <span class="overflow-ellipsis">“{{ @terms }}”</span>
+        <span class="flex-item-no-shrink">{{ count }}</span>
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="searches__recents align-center gap pad-block-half overflow-y overflow-hide-scrollbar">
+    {% for search in @recents %}
+      {% link_to "/searches?q={{ search.query }}", class: "align-center gap room btn txt-nowrap" %}
+        <span class="overflow-ellipsis">“{{ search.query }}”</span>
+      {% endlink_to %}
+    {% endfor %}
+
+    {% if has_recents %}
+      {% button_to "{{ base_url }}/searches/clear", method: "delete", class: "btn searches__btn", data: { turbo_confirm: "Are you sure you want to clear your recent searches?" } %}
+        {{ image_tag "broom.svg", aria: { hidden: "true" } }}
+        <span class="for-screen-reader">Clear recent searches</span>
+      {% endbutton_to %}
+    {% endif %}
+  </div>
+{% endcontent_for %}
+
+{% content_for :sidebar %}
+  <div class="rooms position-relative flex flex-column gap overflow-y overflow-hide-scrollbar">
+    {% for search in @recents %}
+      {% link_to "/searches?q={{ search.query }}", class: "align-center gap room btn txt-nowrap" %}
+        <span class="overflow-ellipsis">“{{ search.query }}”</span>
+      {% endlink_to %}
+    {% endfor %}
+
+    {% if has_recents %}
+      {% button_to "{{ base_url }}/searches/clear", method: "delete", class: "btn searches__btn", data: { turbo_confirm: "Are you sure you want to clear your recent searches?" } %}
+        {{ image_tag "broom.svg", aria: { hidden: "true" } }}
+        <span class="for-screen-reader">Clear recent searches</span>
+      {% endbutton_to %}
+    {% endif %}
+  </div>
+{% endcontent_for %}
+
+<div id="message-area" class="message-area">
+  <div class="message-area--empty min-width center">
+    <figure class="center pad">
+      {{ image_tag "search.svg", aria: { hidden: "true" }, class: "colorize--black translucent" }}
+    </figure>
+  </div>
+
+  <div id="search-results" class="messages searches__results" data-controller="search-results" data-search-results-target="messages" data-search-results-me-class="message--me" data-search-results-threaded-class="message--threaded" data-search-results-mentioned-class="message--mentioned" data-search-results-formatted-class="message--formatted">
+    {{ partial :message_list, messages: messages, base_url: base_url }}
+  </div>
+</div>
+
+{% content_for :footer %}
+  <div class="composer flex align-end gap">
+    {% link_to "/rooms/{{ @return_to }}", class: "btn flex-item-no-shrink margin-block-end", style: "view-transition-name: input-switcher; --btn-border-radius: 0.5em" %}
+      {{ image_tag "arrow-left.svg", aria: { hidden: "true" } }}
+      <span class="for-screen-reader">Exit search </span>
+    {% endlink_to %}
+
+    {% form_with class: "margin-block flex-item-grow contain flex align-center gap", data: { controller: "form", action: "keydown.esc->form#cancel" }, url: "/searches", accept_charset: "UTF-8", method: "post" %}
+      <div class="composer__input flex align-center flex-item-grow gap full-width input input--actor min-width">
+        {{ image_tag "search.svg", aria: { hidden: "true" }, class: "composer__input-hint colorize--black", style: "view-transition-name: input-btn;", size: 20 }}
+
+        <input type="text" name="q" id="q"{% if has_raw %} value="{{ raw_q }}"{% endif %} class="searches__input input flex-item-grow" role="searchbox" aria-label="search" autofocus="autofocus" required="required">
+
+        {% link_to "/searches", data: { form_target: "cancel" }, role: "button", class: "searches__reset" %}
+          {{ image_tag "remove.svg", aria: { hidden: "true" }, class: "colorize--black", size: 14 }}
+          <span class="for-screen-reader">Clear search field</span>
+        {% endlink_to %}
+
+        <button name="button" type="submit" class="btn btn--reversed flex-item-no-shrink txt-small" style="--btn-border-radius: 0.5em">
+          {{ image_tag "arrow-up.svg", aria: { hidden: "true" } }}
+          <span class="for-screen-reader">Search</span>
+        </button>
+      </div>
+    {% endform_with %}
+  </div>
+{% endcontent_for %}

@@ -1,0 +1,23 @@
+controller do
+  params :LogoParams do
+    field :size, :string, in: :query, optional: true
+  end
+
+  def show
+    small = params[:size].to_s == "small" ? 1 : 0
+    digest = small == 1 ? "EXATZfM7OVVC86CDh85TOsa8ZSw=" : "ksXvpLsa7BuCVyHOwmQOKedbIbM="
+    limit = small == 1 ? 192 : 512
+    source = logo_source
+    storage = setting(:storage)
+    logo_key = processed_variant(source&.key || "", source&.content_type || "", source&.filename || "", digest, "png", limit)
+    version = account_logo_version
+    etag(version.nil? ? "" : "W/\"account-#{version}\"")
+    headers "Cache-Control" => "public, max-age=300, stale-while-revalidate=604800",
+            # Accounts::LogosController includes ActiveStorage::Streaming (ActionController::Live): no default headers.
+            "X-Rack-Defaults" => "live"
+    # Single final expression so the Cache-Control headers and ETag above attach to both logo and stock icon.
+    stock = small == 1 ? file_path(:stock_logo_small_file) : file_path(:stock_logo_file)
+    path = logo_key.empty? ? stock : "#{storage}/#{logo_key[0, 2].to_s}/#{logo_key[2, 2].to_s}/#{logo_key}"
+    send_file(path, content_type: "image/png", disposition: :inline)
+  end
+end

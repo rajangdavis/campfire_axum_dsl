@@ -1,0 +1,45 @@
+{% args presentation:, body:, base_url:, mentions: %}
+{% if presentation.empty? %}
+{% if body|sound :message_body %}{{ body|sanitize :message_body, host: base_url, mentions: mentions }}{% else %}<div class="lexxy-content">{{ body|sanitize :message_body, host: base_url, mentions: mentions }}</div>{% endif %}
+{% else %}
+{% for p in presentation %}
+{% if p.is_image %}
+{% if p.has_dims %}
+<div class="max-inline-size center flex overflow-clip" style="width: {{ p.box_width }}px; aspect-ratio: {{ p.aspect }};">
+  {% link_to "/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}", class: "flex", data: { lightbox_target: "image", action: "lightbox#open", lightbox_url_value: "/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}?disposition=attachment" } %}
+    <img class="message__attachment" loading="lazy" width="{{ p.width }}" height="{{ p.height }}" src="/rails/active_storage/representations/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ active_storage_variation p.format, resize_to_limit: [1200, 800], secret: :secret_key }}/{{ p.filename_path }}">
+  {% endlink_to %}
+</div>
+{% else %}
+<div class="max-inline-size center overflow-clip">
+  {% link_to "/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}", class: "flex", data: { lightbox_target: "image", action: "lightbox#open", lightbox_url_value: "/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}?disposition=attachment" } %}
+    <img class="message__attachment" loading="lazy" src="/rails/active_storage/representations/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ active_storage_variation p.format, resize_to_limit: [1200, 800], secret: :secret_key }}/{{ p.filename_path }}">
+  {% endlink_to %}
+</div>
+{% endif %}
+{% endif %}
+{% if p.is_video %}
+{% if p.has_dims %}
+<div class="max-inline-size center flex overflow-clip" style="width: {{ p.box_width }}px; aspect-ratio: {{ p.aspect }};">
+  <video class="message__attachment" controls="controls" preload="none" width="100%" height="100%" src="/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}" poster="/rails/active_storage/representations/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ active_storage_variation p.format, resize_to_limit: [1200, 800], secret: :secret_key }}/{{ p.filename_path }}"></video>
+</div>
+{% else %}
+<div class="max-inline-size center overflow-clip">
+  <video class="message__attachment" controls="controls" preload="none" width="100%" height="100%" src="/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}" poster="/rails/active_storage/representations/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ active_storage_variation p.format, resize_to_limit: [1200, 800], secret: :secret_key }}/{{ p.filename_path }}"></video>
+</div>
+{% endif %}
+{% endif %}
+{% if p.is_file %}
+<div class="flex-inline align-center gap-half">
+  {{ image_tag "common-file-text.svg", aria: { hidden: "true" }, class: "colorize--black", size: 22 }}
+  <span>{{ p.filename }}</span>
+  {% link_to "/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}?disposition=attachment", class: "btn message__action-btn hide-in-ios-pwa", style: "--width: auto;" %}
+    {{ image_tag "download.svg", aria: { hidden: "true" }, size: 20 }}<span class="for-screen-reader">Download {{ p.filename }}</span>
+  {% endlink_to %}
+  <button class="btn message__action-btn" style="--width: auto;" data-controller="web-share" data-action="web-share#share" data-web-share-files-value="/rails/active_storage/blobs/redirect/{{ active_storage_blob_id p.blob_id, secret: :secret_key }}/{{ p.filename_path }}?disposition=attachment">
+    {{ image_tag "share.svg", aria: { hidden: "true" }, size: 20 }}<span class="for-screen-reader">Share {{ p.filename }}</span>
+  </button>
+</div>
+{% endif %}
+{% endfor %}
+{% endif %}

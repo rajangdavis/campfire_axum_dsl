@@ -1,0 +1,37 @@
+controller do
+  rescue_from(ActiveSupport::MessageVerifier::InvalidSignature) { head :not_found }
+
+  def show
+    user_id = find_signed!(params[:token], purpose: "user/avatar", secret: :secret_key)
+    fallback = avatar_fallback(user_id: user_id)
+    return render plain: "", status: :not_found if fallback.nil?
+    source = avatar_source(user_id: user_id)
+    storage = setting(:storage)
+    avatar_key = processed_variant(source&.key || "", source&.content_type || "", source&.filename || "", "6gwfjNKv9eUy9jNUtEZvQFLU0hQ=", "webp", 512)
+    tag = avatar_key == "" ? "W/\"avatar-user-#{user_id}-#{fallback.version}\"" : "W/\"avatar-#{avatar_key}\""
+    etag(tag)
+    # Users::AvatarsController includes ActiveStorage::Streaming (ActionController::Live): no default headers.
+    headers "Cache-Control" => "public, max-age=1800, stale-while-revalidate=604800", "X-Rack-Defaults" => "live"
+    if avatar_key == ""
+      if fallback.bot
+        send_file(file_path(:default_bot_avatar_file), content_type: "image/svg+xml", disposition: :inline)
+      else
+        long_initials = fallback.initials.length >= 3
+        # Users::AvatarsHelper::AVATAR_COLORS[Zlib.crc32(user.to_param) % AVATAR_COLORS.size]
+        avatar_colors = %w[
+          #AF2E1B #CC6324 #3B4B59 #BFA07A #ED8008 #ED3F1C #BF1B1B #736B1E #D07B53
+          #736356 #AD1D1D #BF7C2A #C09C6F #698F9C #7C956B #5D618F #3B3633 #67695E
+        ]
+        color = avatar_colors[crc32(user_id.to_s) % avatar_colors.size].to_s # always in range
+        render :avatar_initials, layout: false, content_type: "image/svg+xml; charset=utf-8",
+               locals: { initials: fallback.initials, color: color, long_initials: long_initials }
+      end
+    else
+      key = avatar_key
+      first = key[0, 2].to_s
+      second = key[2, 2].to_s
+      path = "#{storage}/#{first}/#{second}/#{key}"
+      send_file(path, content_type: "image/webp", disposition: :inline)
+    end
+  end
+end
