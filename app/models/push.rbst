@@ -31,6 +31,18 @@ model do
     FROM chosen c ORDER BY c.pass, c.id
   SQL
 
+  # Fast-path push targets for messages without <action-text-attachment> mentions: skips UNION ALL, json_each, and strftime.
+  query :push_targets_room, args: { room_id: :i64, creator_id: :i64, cutoff: :string }, returns: list(:PushTarget), sql: <<~SQL
+    SELECT s.id AS id, COALESCE(s.endpoint, '') AS endpoint, COALESCE(s.p256dh_key, '') AS p256dh,
+           COALESCE(s.auth_key, '') AS auth,
+           (SELECT COUNT(*) FROM memberships u WHERE u.user_id = s.user_id AND u.unread_at IS NOT NULL) AS badge
+    FROM push_subscriptions s
+    JOIN memberships m ON m.user_id = s.user_id AND m.room_id = :room_id
+    WHERE m.involvement = 'everything' AND m.user_id <> :creator_id
+      AND (m.connected_at IS NULL OR m.connected_at < :cutoff)
+    ORDER BY s.id
+  SQL
+
   # MessagesController#deliver_webhooks_to_bots: `@room.direct? ? @room.users.active_bots : @message.mentionees.active_bots`,
   # the message's creator excepted, each bot that has a webhook (`deliver_webhook_later ... if webhook`), with its bot
   # key (Webhook#room_bot_messages_path) and its webhook's URL (has_one: the first).
@@ -41,5 +53,5 @@ model do
     field :url, :string
   end
 
-  # The query (webhook_bots) is in models/user.axum.rb.
+  # The query (webhook_bots) is in models/user.rbst.
 end

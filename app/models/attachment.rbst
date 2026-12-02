@@ -14,7 +14,7 @@ model :Attachment, table: :active_storage_attachments do
   end
 
   # The attachment statements of the user's avatar, the account's logo and a message's file are derived by `has_one_attached :avatar`
-  # (models/user.axum.rb), `:logo` (models/account.axum.rb) and `:attachment` (models/message.axum.rb); `attach` and `purge` run them. A new logo has no variant until one is
+  # (models/user.rbst), `:logo` (models/account.rbst) and `:attachment` (models/message.rbst); `attach` and `purge` run them. A new logo has no variant until one is
   # made: Rails resizes it with libvips on the first GET /account/logo, which the port cannot (GAPS), so that answer stays the stock icon.
 
   # The blobs of a set of messages' attachments: one message, or every message of one person.

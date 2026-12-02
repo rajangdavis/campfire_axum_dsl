@@ -2,7 +2,7 @@
 # GCP VM helper for the Linux head-to-head benchmark (bench-linux.sh), mirroring test/parity_vm.sh so you never
 # need to copy-paste commands into tmux. Run from your Mac shell where gcloud is authenticated.
 #
-# Source this from your shell:  source ~/Desktop/projects/campfire_axum_dsl/test/bench_vm.sh
+# Source this from your shell:  source test/bench_vm.sh
 #
 #   bvm-up              create the VM (c3-standard-22, SMT off, 11 physical cores, fits 24-vCPU per-family quota)
 #   bvm-sync            pack local axum_dsl, campfire_axum_dsl, r2r-core and r2r-laws, upload & prep ~/bench
@@ -10,21 +10,26 @@
 #   bvm-status          show VM state and tail of ~/bench.log
 #   bvm-logs            follow ~/bench.log on the VM
 #   bvm-wait            block until the tmux bench session finishes
-#   bvm-fetch           pack & copy results back into ~/Desktop/projects/results/ and print both summary tables
+#   bvm-fetch           pack & copy results back into $CAMPFIRE_PROJECTS/results/ and print both summary tables
 #   bvm-delete          delete the VM immediately (stops compute & disk billing)
 #   bvm-all [APPS]      full hands-off run: up -> sync -> run -> wait -> fetch -> delete
 #
-# Override CAMPFIRE_PROJECTS, BENCH_VM, BENCH_PROJECT, BENCH_ZONE, BENCH_MACHINE, BENCH_CPUS or BENCH_CLIENT_CPUS.
+# Set BENCH_PROJECT (or GCP_PROJECT) to your Google Cloud project ID.
+# Override CAMPFIRE_PROJECTS, BENCH_VM, BENCH_ZONE, BENCH_MACHINE, BENCH_CPUS or BENCH_CLIENT_CPUS if they differ.
 
-CAMPFIRE_PROJECTS="${CAMPFIRE_PROJECTS:-$HOME/Desktop/projects}"
+_bvm_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+CAMPFIRE_PROJECTS="${CAMPFIRE_PROJECTS:-$(cd "$_bvm_dir/../.." && pwd)}"
 BENCH_VM="${BENCH_VM:-campfire-bench}"
-BENCH_PROJECT="${BENCH_PROJECT:-campfire-bench-2}"
+BENCH_PROJECT="${BENCH_PROJECT:-${GCP_PROJECT:-}}"
 BENCH_ZONE="${BENCH_ZONE:-us-central1-a}"
 BENCH_MACHINE="${BENCH_MACHINE:-c3-standard-22}"
 BENCH_CPUS="${BENCH_CPUS:-3-6}"
 BENCH_CLIENT_CPUS="${BENCH_CLIENT_CPUS:-7-10}"
 
-_bvm_gc() { gcloud --project "$BENCH_PROJECT" "$@"; }
+_bvm_gc() {
+  local project="${BENCH_PROJECT:-${GCP_PROJECT:?set BENCH_PROJECT or GCP_PROJECT}}"
+  gcloud --project "$project" "$@"
+}
 _bvm_ssh() { _bvm_gc compute ssh "$BENCH_VM" --zone "$BENCH_ZONE" --command "$1"; }
 _bvm_state() { _bvm_gc compute instances describe "$BENCH_VM" --zone "$BENCH_ZONE" --format='value(status)' 2>/dev/null || echo MISSING; }
 
@@ -65,7 +70,7 @@ bvm-sync() {
     mkdir -p ~/bench
     rm -rf ~/bench/axum_dsl ~/bench/campfire_axum_dsl ~/bench/r2r-core ~/bench/r2r-laws
     tar -xzf ~/campfire-local.tgz -C ~/bench
-    mkdir -p ~/bench/axum_dsl/.git
+    mkdir -p ~/bench/axum_dsl/.git ~/bench/r2r-core/.git ~/bench/r2r-laws/.git
     (cd ~/bench/campfire_axum_dsl && rm -rf .git && git init -q && git config user.email local@bench && git config user.name local && git add -A && git commit -qm local)' && \
     echo "bvm: synced local tree to $BENCH_VM:~/bench"
 }

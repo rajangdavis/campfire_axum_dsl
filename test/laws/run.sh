@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# Without the sqlite3 command-line tool (the raj-dev image has none), python3's sqlite3 module stands in for
+# Without the sqlite3 command-line tool, python3's sqlite3 module stands in for
 # `sqlite3 DB <FILE`, as in test/e2e_campfire.sh.
 if ! command -v sqlite3 >/dev/null; then
   sqlite3() { python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.executescript(sys.stdin.read()); c.commit()' "$1"; }

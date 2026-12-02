@@ -1,6 +1,6 @@
 // The server layer of once-campfire-rust's parity check, run locally: our binary on the parity seed, each
 // plain-GET state of parity/screens.yml fetched over HTTP (no browser), normalized with the harness's own
-// normalize.ts, and diffed against the Rails reference's `server.norm.html` from a VM run (WAVE-PLAN Track CP).
+// normalize.ts, and diffed against the Rails reference's `server.norm.html` from a VM run.
 // The harness is imported read-only, never edited. States with steps, several actors, value masks or a
 // user_agent need a browser and are skipped; the pixel, live, aria and network layers stay on the VM.
 //

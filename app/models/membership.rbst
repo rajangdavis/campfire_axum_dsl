@@ -65,10 +65,10 @@ model :Membership, table: :memberships do
   end
 
   # Marks visible, disconnected memberships (outside 60s CONNECTION_TTL) unread on new message.
-  execute :receive_message, args: { room_id: :i64, creator_id: :i64, created_at: :string } do
-    where(connected_at: nil).or(where(lt(:connected_at, expr(:connection_cutoff))))
+  execute :receive_message, args: { room_id: :i64, creator_id: :i64, created_at: :string, cutoff: :string } do
+    where(connected_at: nil).or(where(lt(:connected_at, arg(:cutoff))))
       .where(room_id: arg(:room_id)).visible.where.not(user_id: arg(:creator_id))
-      .update_all(unread_at: arg(:created_at), updated_at: expr(:now))
+      .update_all(unread_at: arg(:created_at), updated_at: arg(:created_at))
   end
 
   # PresenceChannel on_subscribe: clears unread_at and increments live connection count without touching updated_at.

@@ -1,0 +1,149 @@
+{
+  "metadata": {
+    "verification_revision": "9d4e10ae3c7268c748cb5ee23cba5d39235e373b",
+    "response_validation": "route-contract-v1",
+    "started_at": "2026-11-27T08:11:18Z",
+    "seed_sha256": "f8d73d68b29d4767e6ddfd37a308a19c2fd9668a298aa0290464111eaeecd6d5",
+    "server_cpus": "3-6",
+    "client_cpus": "7-10",
+    "network": "host",
+    "gzip": true,
+    "duration": 8,
+    "concurrencies": "16",
+    "rounds": 3,
+    "loadgen_sha256": "b01cf62032a324b4a4c84e7c071afc8ff51b70c54e4c4cf5badd6ff778aec309",
+    "routes": "room_show,messages_page,sidebar,search,post_message",
+    "profile": "read-and-post-v1",
+    "mixed_writer": null,
+    "images": {
+      "rust": "sha256:26d56fae78f1a2df3c53afd2a13c3630d726b9beea71949799b79164c02be77a",
+      "axum-dsl": "sha256:01d5016e0048bbc13cbf7468c9f3572e3fcedbacacbf679e341734f32c51b555"
+    },
+    "image_labels": {
+      "rust": {
+        "org.opencontainers.image.description": "",
+        "org.opencontainers.image.licenses": "MIT",
+        "org.opencontainers.image.source": ""
+      },
+      "axum-dsl": null
+    },
+    "source_revisions": {
+      "rust": {
+        "head": "6dae2fd3c1a2dce61ca11beb731bcce2b42b67ad",
+        "dirty": true
+      },
+      "axum-dsl": {
+        "head": "f05db5cf478a0d480c85457ff31fb9fc19c7e202",
+        "dirty": false
+      }
+    },
+    "preflight_only": false,
+    "topology": {
+      "rust": {
+        "processes": 1,
+        "readers": "5",
+        "job_workers": "3",
+        "cable": "native tokio",
+        "jobs": "in-process",
+        "response_cache_mb": "64"
+      },
+      "axum-dsl": {
+        "processes": 1,
+        "runtime": "axum_dsl",
+        "cable": "none",
+        "jobs": "none"
+      }
+    },
+    "runtimes": {
+      "rust": "rust",
+      "axum-dsl": "axum-dsl"
+    },
+    "complete": true
+  },
+  "results": {
+    "rust": {
+      "room_show": {
+        "median_rps": 41284.7,
+        "runs": [
+          41411.6,
+          40935.2,
+          41284.7
+        ]
+      },
+      "messages_page": {
+        "median_rps": 39247.7,
+        "runs": [
+          39388.3,
+          38827.6,
+          39247.7
+        ]
+      },
+      "sidebar": {
+        "median_rps": 47693.6,
+        "runs": [
+          47693.6,
+          47625,
+          47887
+        ]
+      },
+      "search": {
+        "median_rps": 47678.9,
+        "runs": [
+          47687.5,
+          47295.2,
+          47678.9
+        ]
+      },
+      "post_message": {
+        "median_rps": 2199.6,
+        "runs": [
+          2202.7,
+          2199.5,
+          2199.6
+        ]
+      }
+    },
+    "axum-dsl": {
+      "room_show": {
+        "median_rps": 161385.2,
+        "runs": [
+          161595.5,
+          161385.2,
+          160644.4
+        ]
+      },
+      "messages_page": {
+        "median_rps": 163557.3,
+        "runs": [
+          162407.4,
+          163557.3,
+          163629.3
+        ]
+      },
+      "sidebar": {
+        "median_rps": 168854.4,
+        "runs": [
+          169262,
+          168282.6,
+          168854.4
+        ]
+      },
+      "search": {
+        "median_rps": 165788.8,
+        "runs": [
+          165196.9,
+          167972.7,
+          165788.8
+        ]
+      },
+      "post_message": {
+        "median_rps": 2422.2,
+        "runs": [
+          2421.2,
+          2422.2,
+          2426.9
+        ]
+      }
+    }
+  }
+}

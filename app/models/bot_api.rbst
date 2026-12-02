@@ -2,7 +2,7 @@ model do
   # A message as the bot API draws it (messages/_message.json.jbuilder): created_at is `created_at.utc` as JSON writes it
   # (ISO 8601, three fractional digits, cut not rounded), body the stored Action Text HTML, filename the attachment's
   # (Message#plain_text_body falls back to it), creator_role the User role enum's name and avatar_version the user's
-  # updated_at.to_fs(:number) (fresh_user_avatar_url). The queries are in models/message.axum.rb (bot_messages_last,
+  # updated_at.to_fs(:number) (fresh_user_avatar_url). The queries are in models/message.rbst (bot_messages_last,
   # bot_messages_after, bot_message).
   record :BotMessage do
     field :id, :i64
@@ -17,7 +17,7 @@ model do
   end
 
   # messages/boosts/_boost.json.jbuilder: the boost, its booster as users/_user.json draws them, and its message's url parts.
-  # The query (bot_boost) is in models/boost.axum.rb.
+  # The query (bot_boost) is in models/boost.rbst.
   record :BotBoost do
     field :id, :i64
     field :content, :string

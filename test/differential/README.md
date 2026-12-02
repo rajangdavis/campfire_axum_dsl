@@ -30,7 +30,7 @@ place (port 3101), each scenario on fresh copies of the same seed, and compares 
 
 The scenario files are one per area: first run, rooms, account, bots, the bot API, people, push and search,
 unfurl, pages, webhooks and image variants. Each holds the success path and the refusals Rails gives (a member's 403, an inactive record's 404, a blank
-body's 422 ...); the GAPS.md progress notes list what each run found.
+body's 422 ...); see `GAPS.md` for remaining known differences.
 
 A step's body may be raw bytes (a bot's curl: the real verb, no CSRF) or `("multipart", {fields})` (curl's `-F`; a
 `("file", path)` value is a file part). Multipart bodies use a fixed boundary, so a raw multipart body is the same text on

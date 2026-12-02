@@ -35,8 +35,8 @@ model do
 
   # The page's poster request for a video makes Rails process the preview's variant again: the seed's poster variant
   # (once-campfire-rust/parity/seeds/lib/seed.rb process_poster) is not under the digest the page asks for, so the first
-  # request in a fresh database writes a variant record, its blob and the `image` attachment (owner's probe on the VM,
-  # 2026-10-29: variant 7 of blob 10, blob 15 alpha-centuri.webp), and the next upload's blob id is one higher. The
+  # request in a fresh database writes a variant record, its blob and the `image` attachment, shifting the next
+  # upload's blob id up by one. The
   # three rows below are that side effect, once per preview; the poster served stays the seed's (the same bytes).
   execute :record_poster_marker, args: { id: :i64 }, sql: <<~SQL
     INSERT INTO active_storage_variant_records (blob_id, variation_digest)

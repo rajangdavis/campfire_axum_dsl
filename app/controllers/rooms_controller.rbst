@@ -87,25 +87,27 @@ controller do
     body = body_param || ""
     body_text = plain_text(body)
     indexed = body_text.strip.empty? ? (attachment&.filename || "") : body_text
-    fetched = if attachment.nil? && !body.include?("<action-text-attachment")
+    has_mentions = body.include?("<action-text-attachment")
+    message = if attachment.nil? && !has_mentions
       create_text_message_row(room.id, current_user.id, current_user.name, current_user.title, current_user.avatar_version, room.label, client_message_id, body, indexed)
     else
       message_id = create_room_message(room.id, current_user.id, client_message_id, body, indexed, attachment)
-      attachment.nil? ? new_message_row(id: message_id) : message_row(id: message_id)
+      fetched = attachment.nil? ? new_message_row(id: message_id) : message_row(id: message_id)
+      fetched || raise("the new message was not read back")
     end
-    message = fetched || raise("the new message was not read back")
     kind = room.is_a?(Rooms::Open) ? "open" : (room.is_a?(Rooms::Closed) ? "closed" : "direct")
     # Broadcast copy-links use protocol+host without port (matching SetCurrentRequest's default_url_options).
-    broadcast_create(room, message, request_base_url) # models/message.axum.rb
+    broadcast_create(room, message, request_base_url)
     push_title = kind == "direct" ? message.creator_name : message.room_label
     push_body = kind == "direct" ? indexed : "#{message.creator_name}: #{indexed}"
     stored_body = body
     room_name = kind == "direct" ? nil : message.room_label # Rails' message.room.name: nil for a ping
     needs_push = setting(:vapid_public_key) != "" && setting(:vapid_private_key) != ""
-    if needs_push || kind == "direct" || stored_body.include?("<action-text-attachment")
+    if needs_push || kind == "direct" || has_mentions
     later do
       if needs_push
-        push_targets(room_id: room.id, creator_id: current_user.id, body: stored_body).each do |target|
+        targets = has_mentions ? push_targets(room_id: room.id, creator_id: current_user.id, body: stored_body) : push_targets_room(room_id: room.id, creator_id: current_user.id, cutoff: utc_ago(60).to_s)
+        targets.each do |target|
           refused = web_push(target.endpoint, target.p256dh, target.auth,
                              json_object("title" => push_title, "options" => json_object("body" => push_body, "icon" => "/account/logo", "data" => json_object("path" => "/rooms/#{room.id}", "badge" => target.badge))),
                              setting(:vapid_public_key), setting(:vapid_private_key), "mailto:support@37signals.com")
@@ -128,7 +130,7 @@ controller do
         if has_reply
           reply_id = create_text_message(room.id, bot.id, reply_uuid, reply_text, reply_plain)
           posted = message_row(id: reply_id) || raise("the webhook reply was not read back")
-          broadcast_create(room, posted, "http://example.org") # models/message.axum.rb
+          broadcast_create(room, posted, "http://example.org")
           if needs_push
             push_targets(room_id: room.id, creator_id: bot.id, body: reply_text).each do |target|
               refused_reply = web_push(target.endpoint, target.p256dh, target.auth,

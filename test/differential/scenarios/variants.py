@@ -1,5 +1,5 @@
 import os
-# Active Storage variants made with libvips (image_variant, models/variant.axum.rb): the rows Rails writes (the variant
+# Active Storage variants made with libvips (image_variant, app/models/variant.rbst): the rows Rails writes (the variant
 # record, the variant blob with its byte size and checksum, the `image` attachment) and, with bodies=True, the variant
 # bytes a GET answers. Run against the port's image (CANDIDATE_DOCKER=1), whose libvips is the reference's.
 HERE = os.path.dirname(os.path.abspath(__file__))

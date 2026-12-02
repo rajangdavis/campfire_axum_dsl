@@ -6,7 +6,7 @@ model :Boost, table: :boosts do
 
   scope :ordered, -> { order(:created_at) }
 
-  # message.boosts.ordered, each with its booster as avatar_tag draws them (record :BoostRow, models/message.axum.rb).
+  # message.boosts.ordered, each with its booster as avatar_tag draws them (record :BoostRow, models/message.rbst).
   query :message_boosts, args: { id: :i64 }, returns: list(:BoostRow) do
     joins(:booster).where(message_id: arg(:id))
       .select(:id, :booster_id, :content, booster_name: col(:booster, :name), booster_title: expr(:user_title, :booster),
@@ -21,7 +21,7 @@ model :Boost, table: :boosts do
               booster_version: expr(:updated_at_number, :booster))
   end
 
-  # messages/boosts/_boost.json.jbuilder: the boost with its booster and its message's url parts (record :BotBoost, models/bot_api.axum.rb).
+  # messages/boosts/_boost.json.jbuilder: the boost with its booster and its message's url parts (record :BotBoost, models/bot_api.rbst).
   query :bot_boost, args: { id: :i64 }, returns: :BotBoost? do
     joins(:message).left_joins(:booster).where(id: arg(:id))
       .select(id: :id, content: :content, created_at: expr(:created_iso_ms), booster_id: :booster_id,

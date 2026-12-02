@@ -2,7 +2,7 @@ model do
   # --- avatars (app/controllers/users/avatars_controller.rb, app/models/user/avatar.rb) ---------------------------
 
   # The user's avatar blob, the source of Rails' avatar_variant (`avatar.variant(:square).processed if avatar.variable?`):
-  # its :square variant is made on the first request that asks for it (models/variant.axum.rb).
+  # its :square variant is made on the first request that asks for it (models/variant.rbst).
   record :AvatarSource do
     field :key, :string
     field :filename, :string
@@ -45,5 +45,5 @@ model do
            strftime('%Y%m%d%H%M%S', u.updated_at) AS version
     FROM user_row u, initials i
   SQL
-  # The avatar's attachment statements (attach_user_avatar ...) are derived by `has_one_attached :avatar` in models/user.axum.rb.
+  # The avatar's attachment statements (attach_user_avatar ...) are derived by `has_one_attached :avatar` in models/user.rbst.
 end

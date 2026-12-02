@@ -3,9 +3,9 @@
 # are shared VMs, so the requests/sec are a smoke test, not a number to publish next to the reference results.
 #
 # The jobs lay the repositories out as the harness expects (bench/compare.rb: the workspace is the verification
-# repo's parent): once-campfire-verification/, axum_dsl/ (the compiler, ../axum_dsl from here), this repo as
-# campfire_axum_dsl/, and once-campfire-axum-dsl -> campfire_axum_dsl, the source path compare.rb reads for the
-# app's git revision. The verification repo is a fork until its compare.rb `axum-dsl` entry is upstream.
+# repo's parent): once-campfire-verification/, axum_dsl/ (the compiler, ../axum_dsl from here), r2r-core/,
+# r2r-laws/, this repo as campfire_axum_dsl/, and once-campfire-axum-dsl -> campfire_axum_dsl, the source path
+# compare.rb reads for the app's git revision. The verification repo is a fork until its compare.rb `axum-dsl` entry is upstream.
 name: Benchmark
 on:
   workflow_dispatch:
@@ -18,6 +18,12 @@ on:
         default: main
       axum_dsl_ref:
         description: branch, tag or commit of rajangdavis/axum_dsl
+        default: main
+      r2r_core_ref:
+        description: branch, tag or commit of rajangdavis/r2r-core
+        default: main
+      r2r_laws_ref:
+        description: branch, tag or commit of rajangdavis/r2r-laws
         default: main
       preflight:
         description: contracts only (no timed samples, no write audit)
@@ -42,6 +48,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: rajangdavis/r2r-core
+          ref: ${{ inputs.r2r_core_ref }}
+          path: r2r-core
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rajangdavis/r2r-laws
+          ref: ${{ inputs.r2r_laws_ref }}
+          path: r2r-laws
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           repository: ${{ inputs.verification_repo }}
           ref: ${{ inputs.verification_ref }}
           path: once-campfire-verification
@@ -53,8 +71,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ruby sqlite3 ffmpeg util-linux
-          rustup toolchain install 1.98.1 --profile minimal
-          rustup override set 1.98.1 --path once-campfire-verification
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup override set 1.100.0 --path once-campfire-verification
       - name: Build the reference seed (pinned Rails revision, real attachments)
         working-directory: once-campfire-verification
         run: bin/seed

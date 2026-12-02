@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# The GCP VM that runs once-campfire-rust's full parity harness against our image (WAVE-PLAN Track CP): pixels and
-# the states that need a browser, which `make e2e-parity` cannot check locally. Run from your Mac, where gcloud is
-# logged in; raj's hooks run in raj-dev, which has no cloud access.
+# The GCP VM that runs once-campfire-rust's full parity harness against our image: pixels and
+# the states that need a browser, which `make e2e-parity` cannot check locally. Run from a local shell
+# where gcloud is authenticated.
 #
-# Source this from your shell:  source ~/Desktop/projects/campfire_axum_dsl/test/parity_vm.sh
+# Source this from your shell:  source test/parity_vm.sh
 #
 #   pvm-up              create the VM if it is missing, else start it; a fresh VM is provisioned in the background
 #                       (Docker, the harness, the Rails reference image and the seed): follow it with pvm-status
@@ -32,14 +32,19 @@
 #                       causes clustered across states: test/parity_scoreboard.mjs; needs node)
 #   pvm-stop            stop the VM; the disk and the built images stay, so the next pvm-up is quick
 #
-# Override CAMPFIRE_PROJECTS, PARITY_VM, PARITY_PROJECT or PARITY_ZONE if they differ.
+# Set PARITY_PROJECT (or GCP_PROJECT) to your Google Cloud project ID.
+# Override CAMPFIRE_PROJECTS, PARITY_VM, or PARITY_ZONE if they differ.
 
-CAMPFIRE_PROJECTS="${CAMPFIRE_PROJECTS:-$HOME/Desktop/projects}"
+_pvm_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+CAMPFIRE_PROJECTS="${CAMPFIRE_PROJECTS:-$(cd "$_pvm_dir/../.." && pwd)}"
 PARITY_VM="${PARITY_VM:-campfire-parity}"
-PARITY_PROJECT="${PARITY_PROJECT:-campfire-bench-2}"
+PARITY_PROJECT="${PARITY_PROJECT:-${GCP_PROJECT:-}}"
 PARITY_ZONE="${PARITY_ZONE:-us-east4-c}"
 
-_pvm_gc() { gcloud --project "$PARITY_PROJECT" "$@"; }
+_pvm_gc() {
+  local project="${PARITY_PROJECT:-${GCP_PROJECT:?set PARITY_PROJECT or GCP_PROJECT}}"
+  gcloud --project "$project" "$@"
+}
 _pvm_ssh() { _pvm_gc compute ssh "ubuntu@$PARITY_VM" --zone "$PARITY_ZONE" --command "$1"; }
 _pvm_state() { _pvm_gc compute instances describe "$PARITY_VM" --zone "$PARITY_ZONE" --format='value(status)' 2>/dev/null || echo MISSING; }
 _pvm_ready() { _pvm_ssh 'test -f ~/.parity-ready' 2>/dev/null; }

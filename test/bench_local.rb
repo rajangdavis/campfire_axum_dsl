@@ -1,7 +1,7 @@
-# The local measurement loop (WAVE-PLAN AP0): the release build of this app on a copy of the verification
+# The local measurement loop: the release build of this app on a copy of the verification
 # repo's real seed, driven by its load generator with its own route contracts (bench/contracts.rb), so a change
 # can be measured in minutes instead of a cloud run. It measures this app only, before and after a change; the
-# comparison with Rails and Rust is the cloud run (bench-linux.sh). raj-dev is a shared VM: compare runs made
+# comparison with Rails and Rust is the cloud run (bench-linux.sh). On a shared VM, compare runs made
 # here with each other, never with the published table.
 #
 #   ruby test/bench_local.rb CRATE_DIR BINARY [--duration S] [--conc N] [--routes a,b] [--label NAME]
@@ -85,7 +85,7 @@ write_room = Integer(labels.fetch("rooms.hq"))
 base = "http://127.0.0.1:#{options[:port]}"
 lg = ->(*args) { JSON.parse(run(loadgen, *args)) }
 
-# contracts.rb reads the seed with the sqlite3 command-line tool; raj-dev has none, so a python3 stand-in.
+# contracts.rb reads the seed with the sqlite3 command-line tool; fall back to a python3 stand-in if absent.
 unless system("command -v sqlite3 >/dev/null 2>&1")
   bin = Dir.mktmpdir("campfire-bench-bin-")
   File.write(File.join(bin, "sqlite3"), "#!/bin/sh\nexec python3 -I #{File.join(__dir__, 'sqlite3_shim.py')} \"$@\"\n")

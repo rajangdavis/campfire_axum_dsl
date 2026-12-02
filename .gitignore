@@ -1,3 +1,6 @@
-
+.vscode/
+.ruby-lsp/
+**/__pycache__/
+.DS_Store
 test/parity-seed/
 test/parity-out/

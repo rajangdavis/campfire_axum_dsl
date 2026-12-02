@@ -32,8 +32,8 @@ model :Room, table: :rooms do
     where(id: arg(:room_id)).update(name: arg(:name))
   end
 
-  execute :touch_room, args: { room_id: :i64 } do
-    where(id: arg(:room_id)).touch_all
+  execute :touch_room, args: { room_id: :i64, now: :string } do
+    where(id: arg(:room_id)).update_all(updated_at: arg(:now))
   end
 
   execute :touch_message_room, args: { message_id: :i64 } do

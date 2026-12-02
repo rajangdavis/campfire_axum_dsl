@@ -51,7 +51,7 @@ css_digest=$(asset_digest "$root/public/campfire.css") || fail "the stylesheet c
 # The parity layout links Rails' stylesheets (public/_reset.css ... utilities.css) and no longer campfire.css.
 reset_digest=$(asset_digest "$root/public/_reset.css") || fail "cannot digest $root/public/_reset.css"
 
-# Without the sqlite3 command-line tool (the raj-dev image has none), python3's sqlite3 module stands in for the
+# Without the sqlite3 command-line tool, python3's sqlite3 module stands in for the
 # three forms this script uses: `sqlite3 DB <FILE`, `sqlite3 DB SQL` and `sqlite3 -readonly DB SQL`, printing rows
 # as the CLI does (columns joined by |, NULL as empty). A SQL argument may hold several statements, so it is split
 # on complete statements and each one's rows are printed.

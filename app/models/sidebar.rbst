@@ -24,7 +24,7 @@ model do
   end
 
   # One row per shared room (users/sidebars/rooms/_shared): `class_names` marks an unread room and `dom_id` is
-  # dom_id(room, :list), both worked out from the row (the query is in models/room.axum.rb).
+  # dom_id(room, :list), both worked out from the row (the query is in models/room.rbst).
   record :SidebarRoom do
     field :id, :i64
     field :name, :string
@@ -80,7 +80,7 @@ model do
     LIMIT 4
   SQL
 
-  # `cache membership` around each direct entry: the cache insert, cache_sidebar_direct, is in models/sidebar_direct_cache.axum.rb.
+  # `cache membership` around each direct entry: the cache insert, cache_sidebar_direct, is in models/sidebar_direct_cache.rbst.
 
   # Current.user.memberships.visible, the direct ones: sorted by room.updated_at (newest first). display reproduces
   # `members.map { |m| m.name.split(' ')[0, 3].map { |s| s[0].capitalize }.join }.to_sentence(two_words_connector: '+')`,

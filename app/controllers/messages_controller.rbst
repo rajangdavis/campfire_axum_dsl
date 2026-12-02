@@ -88,15 +88,15 @@ controller do
   def update
     body = params[:body]
     indexed = bot_plain_text_body(body, message.filename)
-    saved_id = update_message(message.id, body, indexed) # models/message.axum.rb
+    saved_id = update_message(message.id, body, indexed)
     edited = message_row(id: saved_id) || raise("the edited message was not read back")
-    broadcast_replace(room, edited, request_base_url) # models/message.axum.rb
+    broadcast_replace(room, edited, request_base_url)
     redirect_to("/rooms/#{room.id}/messages/#{saved_id}")
   end
 
   def destroy
-    destroy_room_message(message.id) # models/message.axum.rb
-    broadcast_remove(room.class_name, room.id, message.param) # models/message.axum.rb
+    destroy_room_message(message.id)
+    broadcast_remove(room.class_name, room.id, message.param)
     render :message_destroy, layout: false, content_type: "text/vnd.turbo-stream.html; charset=utf-8", locals: { param: message.param }
   end
 
@@ -126,9 +126,9 @@ controller do
     message_id = message.id
     content = params[:content]
     user_id = current_user.id # before BEGIN: a current is not read inside the transaction
-    boost_id = boost_message(message_id, user_id, content) # models/message.axum.rb
+    boost_id = boost_message(message_id, user_id, content)
     boost = boost_row(id: boost_id) || raise("the new boost was not read back")
-    broadcast_boost_create(room.class_name, room.id, boost, message.param, message_id) # models/boost.axum.rb
+    broadcast_boost_create(room.class_name, room.id, boost, message.param, message_id)
     redirect_to("/messages/#{message_id}/boosts")
   end
 
@@ -137,7 +137,7 @@ controller do
     return render plain: "", status: :not_found if removed.nil?
     touch_message(message_id: removed)
     touch_message_room(message_id: removed)
-    broadcast_boost_remove(room.class_name, room.id, params[:id]) # models/boost.axum.rb
+    broadcast_boost_remove(room.class_name, room.id, params[:id])
     head :no_content
   end
 
@@ -154,7 +154,7 @@ controller do
     message_id = create_room_message(room_id, user.id, random_uuid, body, body_text, attachment)
     message = message_row(id: message_id) || raise("the new message was not read back")
     kind = room.is_a?(Rooms::Open) ? "open" : (room.is_a?(Rooms::Closed) ? "closed" : "direct")
-    broadcast_create(room, message, request_base_url) # models/message.axum.rb
+    broadcast_create(room, message, request_base_url)
     push_title = kind == "direct" ? message.creator_name : message.room_label
     push_body = kind == "direct" ? body_text : "#{message.creator_name}: #{body_text}"
     room_name = kind == "direct" ? nil : message.room_label # Rails' message.room.name: nil for a ping
@@ -180,7 +180,7 @@ controller do
         if has_reply
           reply_id = create_text_message(room_id, bot.id, reply_uuid, reply_text, reply_plain)
           posted = message_row(id: reply_id) || raise("the webhook reply was not read back")
-          broadcast_create(room, posted, "http://example.org") # models/message.axum.rb
+          broadcast_create(room, posted, "http://example.org")
           push_targets(room_id: room.id, creator_id: bot.id, body: reply_text).each do |target|
             refused_reply = web_push(target.endpoint, target.p256dh, target.auth,
                                      json_object("title" => kind == "direct" ? posted.creator_name : posted.room_label, "options" => json_object("body" => kind == "direct" ? reply_plain : "#{posted.creator_name}: #{reply_plain}", "icon" => "/account/logo", "data" => json_object("path" => "/rooms/#{room.id}", "badge" => target.badge))),
@@ -200,7 +200,7 @@ controller do
     flags = body_flags(user_id: user.id) || raise("the user was not read back")
     return head(403) unless flags.admin == 1 || message.creator_id == user.id
     gone = message_dom_param(id: message.id) || raise("the message was not read back")
-    destroy_room_message(message.id) # models/message.axum.rb
+    destroy_room_message(message.id)
     broadcast_remove(room.class_name, room.id, gone.param)
     head :no_content
   end

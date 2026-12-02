@@ -104,8 +104,8 @@ controller do
     flags = sidebar_flags(user_id: current_user.id) || raise("the user was not read back")
     return head(403) if flags.admin == 0 && flags.restrict == 1
     shown_name = "#{params[:name]}"
-    room_id = create_open_room(params[:name], current_user.id) # models/room.axum.rb
-    broadcast_open_room_create(room_id, shown_name) # models/room_form.rbst
+    room_id = create_open_room(params[:name], current_user.id)
+    broadcast_open_room_create(room_id, shown_name)
     redirect_to("/rooms/#{room_id}")
   end
 
@@ -136,17 +136,17 @@ controller do
     shown_name = "#{params[:name]}"
     saved_name = "#{params[:name]}"
     revoked = revoked_room_members(room_id: room.id, ids: ids)
-    revised = revise_closed_room(room.id, ids, saved_name) # models/room.axum.rb
+    revised = revise_closed_room(room.id, ids, saved_name)
     return render plain: "", status: :not_found if revised != 1
     revoked.each { |member| close_remote_connections(member.user_id) }
-    broadcast_closed_room_update(room.id, shown_name) # models/room_form.rbst
+    broadcast_closed_room_update(room.id, shown_name)
     redirect_to("/rooms/#{room.id}")
   end
 
   # No cable disconnect: Rails' `dependent: :delete_all` skips Membership's after_destroy_commit.
   def destroy
-    remove_room(room.id) # models/room.axum.rb
-    broadcast_room_remove(room.kind, room.id) # models/room_form.rbst
+    remove_room(room.id)
+    broadcast_room_remove(room.kind, room.id)
     redirect_to("/")
   end
 
@@ -161,8 +161,8 @@ controller do
     return head(403) if flags.admin == 0 && flags.restrict == 1
     ids = params[:user_ids].join(",")
     shown_name = "#{params[:name]}"
-    room_id = create_closed_room(params[:name], current_user.id, ids) # models/room.axum.rb
-    broadcast_closed_room_create(room_id, shown_name) # models/room_form.rbst
+    room_id = create_closed_room(params[:name], current_user.id, ids)
+    broadcast_closed_room_create(room_id, shown_name)
     redirect_to("/rooms/#{room_id}")
   end
 
@@ -173,15 +173,15 @@ controller do
   def create_direct
     chosen = params[:user_ids].join(",")
     ids = chosen == "" ? "#{current_user.id}" : "#{chosen},#{current_user.id}"
-    room_id = find_or_create_direct_room(ids, current_user.id) # models/room.axum.rb
-    broadcast_direct_room_create(room_id) # models/room_form.rbst
+    room_id = find_or_create_direct_room(ids, current_user.id)
+    broadcast_direct_room_create(room_id)
     redirect_to("/rooms/#{room_id}")
   end
 
   def destroy_direct
     return redirect_to("/", alert: :room_not_found) if room.kind != "direct"
-    remove_room(room.id) # models/room.axum.rb
-    broadcast_room_remove("direct", room.id) # models/room_form.rbst
+    remove_room(room.id)
+    broadcast_room_remove("direct", room.id)
     redirect_to("/")
   end
 
@@ -194,12 +194,12 @@ controller do
     opened = room.kind != "open"
     shown_name = "#{params[:name]}"
     saved_name = "#{params[:name]}"
-    revised = revise_open_room(room.id, saved_name) # models/room.axum.rb
+    revised = revise_open_room(room.id, saved_name)
     return render plain: "", status: :not_found if revised != 1
     if opened
       grant_access_to_all_users(id: room.id)
     end
-    broadcast_open_room_update(room.id, shown_name) # models/room_form.rbst
+    broadcast_open_room_update(room.id, shown_name)
     redirect_to("/rooms/#{room.id}")
   end
 end

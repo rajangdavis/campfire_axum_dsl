@@ -1,4 +1,4 @@
-// The scoreboard of one parity run (WAVE-PLAN Track CP): which layers each state fails, and the causes behind
+// The scoreboard of one parity run: which layers each state fails, and the causes behind
 // them, clustered across states, so builders can split the work by cause. Reads a fetched run's report.json and
 // its reference/ and candidate/ captures; writes nothing.
 //

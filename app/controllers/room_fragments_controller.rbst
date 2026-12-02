@@ -44,7 +44,7 @@ controller do
     raise "invalid involvement" unless value == "invisible" || value == "nothing" || value == "mentions" || value == "everything"
     previous = involvement_for(room_id: page.id, user_id: current_user.id) || "mentions"
     set_involvement(room_id: page.id, user_id: current_user.id, involvement: value)
-    broadcast_room_visibility(page.id, page.kind, page.label, current_user.id, previous) # models/room_form.rbst
+    broadcast_room_visibility(page.id, page.kind, page.label, current_user.id, previous)
     redirect_to("/rooms/#{page.id}/involvement")
   end
 

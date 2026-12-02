@@ -1,4 +1,4 @@
-# Campfire in axum_dsl. The compiler is the sibling project ../axum_dsl; the hooks run `make -C campfire_axum_dsl <target>`.
+# Campfire in axum_dsl. The compiler is the sibling project ../axum_dsl.
 #
 #   dsl-check       parse and type-check config/application.rbst, no Rust
 #   build           write the crate to /tmp/campfire_axum_dsl-out and cargo build it
@@ -7,7 +7,7 @@
 #   emit-keep       emit the crate without cargo into $(OUT).emit-kept, to compare against
 #   emit-diff       compile in memory (no cargo) and diff against the emit-keep copy: a summary by route/query, then a readable diff
 #   schema-check    build, then prepare every query against db/migrate on an in-memory database (no server)
-#   e2e-campfire    build, then drive the service over HTTP (needs curl and sqlite3)
+#   e2e-campfire    build, then drive the service over HTTP (needs curl, sqlite3, ffprobe, node)
 #   spec-e2e-campfire  drive the service over HTTP against what build left in $(OUT), rebuilding nothing
 #   spec            spec-e2e-campfire
 #   e2e-parity      build, then diff each plain-GET parity state's server HTML against the Rails reference (needs node)
@@ -16,11 +16,11 @@
 
 .PHONY: check-fast dsl-check build spec spec-e2e-campfire crate-keep crate-diff emit-keep emit-diff schema-check laws e2e-campfire e2e-parity image bench-local profile build-profile e2e-campfire-profile profile-summary parity-up parity-sync parity-run parity-shard parity-shard-all parity-wait parity-cancel parity-status parity-logs parity-fetch parity-stop bench-vm-up bench-vm-sync bench-vm-run bench-vm-status bench-vm-logs bench-vm-wait bench-vm-fetch bench-vm-delete bench-vm-all
 
-# The dsl-check hook runs `make check-fast`.
+# Alias for quick syntax/type check.
 check-fast: dsl-check
 
 AXUM_DSL = ruby ../axum_dsl/exe/axum_dsl
-# Sibling folders the exec-runner copies beside this project besides those named elsewhere in this file (it reads every ../NAME here).
+# Additional sibling project paths referenced by parity/benchmark helpers.
 RUNNER_SIBLINGS = ../once-campfire-rust
 OUT = /tmp/campfire_axum_dsl-out
 
@@ -78,15 +78,15 @@ spec: spec-e2e-campfire
 e2e-campfire: build
 	@$(MAKE) --no-print-directory spec-e2e-campfire
 
-# WAVE-PLAN Track CP: the server layer of once-campfire-rust's parity check, locally (test/parity_server.mjs). Port 8098;
+# The server layer of once-campfire-rust's parity check, locally (test/parity_server.mjs). Port 8098;
 # the seed is a copy of the VM's parity/.seed/default, the expected HTML the VM run's reference captures. STATES
 # takes the harness's state-id globs, comma-separated (`*` stops at `/`, `**` does not); a hook passes it as its
 # `states` parameter (RAJ_PARAM_STATES). Each run builds into its own directory and keeps a copy of its binary,
 # because parallel runs (one per builder) share CARGO_TARGET_DIR, whose debug/campfire every build overwrites; a
 # lock directory holds the build and the copy together.
 STATES ?= $(or $(RAJ_PARAM_STATES),**)
-# A projected hook runs in raj's scratch copy of the workspace, which lacks the gitignored inputs (the harness's
-# node_modules), so its action names the saved projects folder, PARITY_WORKSPACE=..., and the read-only inputs --
+# When running from a scratch checkout that lacks gitignored inputs (the harness's
+# node_modules), set PARITY_WORKSPACE=... to the workspace folder so read-only inputs --
 # the harness, the seed, the reference captures -- come from there; the sources under test stay the scratch copy's.
 ifdef PARITY_WORKSPACE
 export PARITY_DIR = $(PARITY_WORKSPACE)/once-campfire-rust/parity
@@ -109,7 +109,7 @@ IMAGE ?= once-campfire-axum-dsl:app
 image:
 	docker build --build-context axum_dsl=../axum_dsl --build-context r2r_core=../r2r-core --build-context r2r_laws=../r2r-laws -t $(IMAGE) .
 
-# WAVE-PLAN AP0: the release build on the verification repo's real seed, driven by its load generator with its
+# Release build on the verification repo's real seed, driven by its load generator with its
 # route contracts (test/bench_local.rb). LABEL names the run; compare runs made on the same host only. The load
 # generator builds in its own target dir and without -Dwarnings, as the verification repo builds it.
 # ROUTES (comma-separated), DURATION (seconds), REPEAT (rounds) and DATA_DIRS (comma-separated NAME=DIR variants,
@@ -120,8 +120,8 @@ image:
 # (variant LABEL) against that earlier saved build (variant <label>), A/B as with DATA_DIRS: same seed copy, load and
 # alternating order, only the binary differs. It is refused with DATA_DIRS (one thing varies at a time), when no build was saved under <label>,
 # and when it equals LABEL (the run would measure the baseline against itself).
-BENCH_OUT = /tmp/campfire_axum_dsl-bench
-BENCH_BINS = /tmp/campfire_bench_bins
+BENCH_OUT ?= /tmp/campfire_axum_dsl-bench
+BENCH_BINS ?= /tmp/campfire_bench_bins
 LABEL ?= run
 BASELINE ?=
 ROUTES ?=

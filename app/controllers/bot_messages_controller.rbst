@@ -65,7 +65,7 @@ controller do
     return head(403) unless flags.admin == 1 || message.creator_id == user.id
     body = action_text_html(request_body) # ActionText::Content.new: stripped, parsed and serialized
     indexed = bot_plain_text_body(body, message.filename)
-    saved_id = update_message(message.id, body, indexed) # models/message.axum.rb
+    saved_id = update_message(message.id, body, indexed)
     m = bot_message(room_id: room.id, id: saved_id) || raise("the message was not read back")
     json = bot_message_json(m.id, m.created_at, m.body, m.filename, m.creator_id, m.creator_name, m.creator_role,
                             "#{request_base_url}/users/#{rails_signed_id_for(m.creator_id, purpose: "user/avatar", secret: :secret_key)}/avatar?v=#{m.avatar_version}",
@@ -78,11 +78,11 @@ controller do
     return head :not_found if message.nil?
     content = request_body
     return head :unprocessable_entity if content.strip.empty?
-    boost_id = boost_message(message.id, user.id, content) # models/message.axum.rb
+    boost_id = boost_message(message.id, user.id, content)
     boosted = message_row(id: message.id) || raise("the boosted message was not read back")
     room_class = room_class_for_user(id: room.id, user_id: user.id) || raise("the room was not read back")
     shown = boost_row(id: boost_id) || raise("the boost was not read back")
-    broadcast_boost_create(room_class.class_name, room.id, shown, boosted.param, message.id) # models/boost.axum.rb
+    broadcast_boost_create(room_class.class_name, room.id, shown, boosted.param, message.id)
     b = bot_boost(id: boost_id) || raise("the boost was not read back")
     json = bot_boost_json(b.id, b.content, b.created_at, b.booster_id, b.booster_name, b.booster_role,
                           "#{request_base_url}/users/#{rails_signed_id_for(b.booster_id, purpose: "user/avatar", secret: :secret_key)}/avatar?v=#{b.avatar_version}",

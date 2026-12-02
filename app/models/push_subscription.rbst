@@ -4,7 +4,7 @@ model "Push::Subscription", table: :push_subscriptions do
 
   # Users::PushSubscriptionsController#index (users/push_subscriptions/index.html.erb): the signed-in user's Web Push
   # subscriptions, in id order. The row's browser, version and platform are `UserAgent.parse(user_agent)` as the
-  # useragent gem answers them for the agents Campfire sees: the browser is the one platform.axum.rb's pwa_browser
+  # useragent gem answers them for the agents Campfire sees: the browser is the one app/controllers/concerns/allow_browser.rbst's pwa_browser
   # names (an Edge/ or OPR/ suffix, then Chrome/CriOS, then WebKit's Safari, then Firefox), the version is that
   # product's token (Safari's is Version/), and the platform is the first entry of the header's comment, Windows for
   # any Windows NT entry.

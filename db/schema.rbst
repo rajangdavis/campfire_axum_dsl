@@ -154,7 +154,7 @@ fragment dsl: :web do
     field :body, :string
   end
 
-  # 002_sidebar_direct_cache.sql: the stand-in for Rails' fragment cache (models/sidebar.axum.rb); its key is the pair.
+  # 002_sidebar_direct_cache.sql: the stand-in for Rails' fragment cache (app/models/sidebar.rbst); its key is the pair.
   table :axum_dsl_sidebar_direct_cache do
     field :membership_id, :i64
     field :membership_updated_at, :string

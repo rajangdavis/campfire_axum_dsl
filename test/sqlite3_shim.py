@@ -1,4 +1,4 @@
-# The part of the sqlite3 command-line tool bench/contracts.rb uses, for hosts without it (raj-dev):
+# The part of the sqlite3 command-line tool bench/contracts.rb uses, for hosts without sqlite3:
 #   sqlite3 [-cmd ".timeout MS"] [-readonly] [-json] DB SQL
 # prints the rows as a JSON array, as `sqlite3 -json` does, and nothing for a statement without rows.
 import json, sqlite3, sys

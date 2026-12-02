@@ -1,5 +1,6 @@
 #!/bin/sh
-# Comparable benchmark numbers on a dedicated Linux host: Rails, Rust and this app (axum-dsl) under
+# Comparable benchmark numbers on a dedicated Linux host: Rust and this app (axum-dsl) by default
+# (2-way APPS=rust,axum-dsl; set APPS=rails,rust,axum-dsl for a 3-way run including Rails) under
 # once-campfire-verification's bin/benchmark, with the published report's settings (docs/performance-review.md,
 # "Reproduce"): 3 rounds, 8-second samples, 16 clients, four server cores and four load-generator cores, the
 # normal route set and then the mixed profile. The GitHub workflow is a smoke test; this is the real run.
@@ -56,6 +57,8 @@ cd "$WORK"
 clone() { [ -d "$2/.git" ] || git clone "$1" "$2"; }
 clone "$VERIFY_REPO" once-campfire-verification
 clone https://github.com/rajangdavis/axum_dsl.git axum_dsl
+clone https://github.com/rajangdavis/r2r-core.git r2r-core
+clone https://github.com/rajangdavis/r2r-laws.git r2r-laws
 clone https://github.com/rajangdavis/campfire_axum_dsl.git campfire_axum_dsl
 ln -sfn campfire_axum_dsl once-campfire-axum-dsl
 clone https://github.com/basecamp/once-campfire.git once-campfire

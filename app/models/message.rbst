@@ -279,8 +279,6 @@ model :Message, table: :messages do
     SELECT COALESCE(group_concat(id), '') FROM (SELECT id FROM owners UNION SELECT id FROM variants)
   SQL
 
-  query :message_stamp, args: {}, returns: :string, sql: "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now')"
-
   after_create :index_message
   after_create_commit :receive_message
   after_update_commit :reindex_message
@@ -370,54 +368,51 @@ model :Message, table: :messages do
     broadcast_remove_to(global_id_param(room_class, room_id, app: "campfire"), :messages, target: "message_#{message_param}")
   end
 
-  # Builds a MessageRow directly from values already in memory (0 table reads) inside the insert transaction.
-  query :created_message_row, args: { id: :i64, param: :string, creator_id: :i64, creator_name: :string, creator_title: :string, avatar_version: :string, stamp: :string, room_id: :i64, room_label: :string, body: :string }, returns: :MessageRow?, sql: <<~SQL
-    WITH c AS (
-      SELECT CAST(strftime('%s', :stamp) AS INTEGER) * 1000 + CAST(substr(strftime('%f', :stamp), 4) AS INTEGER) AS ms,
-             strftime('%Y-%m-%dT%H:%M:%SZ', :stamp) AS iso
-    )
-    SELECT :id AS id,
-           :param AS param,
-           :creator_id AS creator_id,
-           :creator_name AS creator_name,
-           :creator_title AS creator_title,
-           :avatar_version AS avatar_version,
-           :stamp AS created_at,
-           c.ms AS created_ms,
-           c.ms AS updated_ms,
-           c.iso AS created_iso,
-           :room_id AS room_id,
-           1 AS renderable,
-           :room_label AS room_label,
-           :body AS body,
-           0 AS has_boosts,
-           0 AS has_attachment,
-           0 AS has_mentions
-    FROM c
-  SQL
-
   def create_text_message_row(room_id, creator_id, creator_name, creator_title, avatar_version, room_label, client_message_id, body, indexed)
     has_body = body != ""
-    transaction do
-      stamp = message_stamp
-      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed)
+    now = utc_now
+    stamp = now.to_s
+    cutoff = utc_ago(60).to_s
+    id = transaction do
+      new_id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed, cutoff: cutoff)
       if has_body
-        create_message_body(message_id: id, body: body)
+        create_message_body(message_id: new_id, body: body, now: stamp)
       end
-      touch_room(room_id: room_id)
-      created_message_row(id: id, param: client_message_id, creator_id: creator_id, creator_name: creator_name, creator_title: creator_title, avatar_version: avatar_version, stamp: stamp, room_id: room_id, room_label: room_label, body: body)
+      touch_room(room_id: room_id, now: stamp)
+      new_id
     end
+    ms = now.to_ms
+    MessageRow.new(
+      id: id,
+      param: client_message_id,
+      creator_id: creator_id,
+      creator_name: creator_name,
+      creator_title: creator_title,
+      avatar_version: avatar_version,
+      created_at: stamp,
+      created_ms: ms,
+      updated_ms: ms,
+      created_iso: now.iso8601,
+      room_id: room_id,
+      renderable: true,
+      room_label: room_label,
+      body: body,
+      has_boosts: false,
+      has_attachment: false,
+      has_mentions: false
+    )
   end
 
   def create_text_message(room_id, creator_id, client_message_id, body, indexed)
     has_body = body != ""
+    stamp = utc_now.to_s
+    cutoff = utc_ago(60).to_s
     transaction do
-      stamp = message_stamp
-      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed)
+      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed, cutoff: cutoff)
       if has_body
-        create_message_body(message_id: id, body: body)
+        create_message_body(message_id: id, body: body, now: stamp)
       end
-      touch_room(room_id: room_id)
+      touch_room(room_id: room_id, now: stamp)
       id
     end
   end
@@ -430,14 +425,15 @@ model :Message, table: :messages do
     stored = attachment&.store_file(setting(:storage))
     key = stored&.key || ""
     has_body = body != ""
+    stamp = utc_now.to_s
+    cutoff = utc_ago(60).to_s
     message_id = transaction do
-      stamp = message_stamp
-      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed)
+      id = create_message(room_id: room_id, creator_id: creator_id, created_at: stamp, client_message_id: client_message_id, body: indexed, cutoff: cutoff)
       if has_body
-        create_message_body(message_id: id, body: body)
+        create_message_body(message_id: id, body: body, now: stamp)
       end
       attach(:attachment, id, stored, fresh: true)
-      touch_room(room_id: room_id)
+      touch_room(room_id: room_id, now: stamp)
       id
     end
     if attachment_present && variable_content_type(file_type)
